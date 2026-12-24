@@ -1,0 +1,49 @@
+# The checks, for every pull request and after every merge. The repo is public, so GitHub's runners cost nothing.
+# Nothing here needs a secret.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # it has no floating major tag
+        with:
+          version: "0.14.0" # the Dockerfile's uv
+      - id: install
+        run: uv sync --locked
+      # Each check runs even when one before it failed, so that one run lists every problem.
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync ruff check --output-format=github .
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync ruff format --check .
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync mypy
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync pytest
+
+  # The image as it will run: 1,000 draws, strangers, a restart, and no way out to the data sources.
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv run --no-project python scripts/prove.py

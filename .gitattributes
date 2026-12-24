@@ -1,0 +1,2 @@
+# LF everywhere, whatever core.autocrlf says: the code runs in Linux, and CRLF breaks there.
+* text=auto eol=lf

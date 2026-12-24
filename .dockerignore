@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies: everything else stays out, so that no .env file can get into an image, and a change
+# to a doc or a test builds nothing again. A new COPY in the Dockerfile needs its path here.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/
+**/__pycache__
+**/*.py[cod]

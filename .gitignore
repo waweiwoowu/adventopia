@@ -1,0 +1,18 @@
+# Settings with a token or a friend's id: only the *.example files are committed
+.env
+.env.*
+!.env.*.example
+
+# The map, the tourism database and the walking network that places/build.py downloads and makes (1.7 GB)
+/.cache/
+
+# The database of a run outside Docker
+/data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

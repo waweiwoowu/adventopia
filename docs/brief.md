@@ -1,0 +1,55 @@
+# Brief: Random Taiwalk (隨機台步), a random walk through Taiwan
+
+## Problem
+
+You and your friends want ideas for Taipei and New Taipei: a random MRT station, a 郊山, or a loose half-day plan.
+
+## First piece
+
+A Telegram bot in Docker that draws a station:
+
+- **One tap** shows the station, its line and one to three places within 15 minutes on foot, with Google Maps links.
+  🌙 marks night markets.
+- **Buttons:** 再抽一站, 換別的景點, and 附近吃什麼, which opens Google Maps there.
+- **Only stations worth a trip:** 84 of 155 have two good places, or a great one.
+- **繁體中文 or English,** each person's setting; at first, their Telegram's. The Chinese name always shows.
+- **For you and friends you let in,** in private chats and your group.
+
+## Done when
+
+- You have drawn ten stations in your group, on staging, and would go to most of them.
+- 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
+- A stranger gets no answer.
+- It still draws after a restart, and without its data sources.
+
+## Not now
+
+- **郊山, the second piece:** Taipei's 154 trails (data.gov.tw 145689), by MRT or bus, with rain, sunset and a link to
+  closures.
+- **半日遊, the third:** two or three ideas in loose order, without clock times. It names only what won't wait: closing
+  time, sunset, the last bus. Hours and restaurants come from Google; you make that key then.
+- A vote in the group, typed wishes.
+
+## Never
+
+- Send you up a hill in heavy rain, or too late to be down before dark.
+- Show a place as open when nobody checked. It says so.
+- Write first, or answer strangers.
+- Keep where you are. It remembers only a chat's ideas and a person's language.
+- Cost money: it stops at Google's free amount.
+- Put a key or a friend's id in the repo.
+
+## Unknown
+
+None left. Tested on 2026-12-25: official sights are good, OpenStreetMap's shops and stages are not. Straight lines
+mislead: 87 m was a 33-minute walk.
+
+## Decided for you
+
+- A public repo, with GitHub's free checks.
+- Python, python-telegram-bot, SQLite, one container.
+- A script writes the places into the repo: sights from the national tourism database (data.gov.tw 7777); stations, and
+  sights with a Wikidata entry, from OpenStreetMap. Each keeps its licence and credit. A route planner (OSRM) measures
+  the walks.
+- I check the 289 places once: doubles, a cemetery, 172 missing English names.
+- Buses need no account (tcgbusfs.blob.core.windows.net).

@@ -1,0 +1,532 @@
+﻿id,stars,kind,name,english,point,note
+345040000G_120041,2,museum,紅樹林生態教育館,Mangrove Ecological Education Center,,
+379000000A_000001,2,water,大稻埕碼頭貨櫃市集,Dadaocheng Wharf Container Market,,
+379000000A_000002,2,water,關渡碼頭,Guandu Wharf,,
+379000000A_000008,0,,雙溪生活水岸自行車道,,,nothing special for a visitor
+379000000A_000011,3,hot spring,新北投溫泉區,Xinbeitou Hot Springs,,
+379000000A_000013,0,,大屯山系_忠義山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000022,3,museum,國立臺灣博物館,National Taiwan Museum,,
+379000000A_000023,3,sight,中正紀念堂,Chiang Kai-shek Memorial Hall,,
+379000000A_000024,3,sight,國父紀念館,Sun Yat-sen Memorial Hall,,
+379000000A_000028,2,park,自來水園區,Taipei Water Park,,
+379000000A_000030,3,museum,臺北市立美術館,Taipei Fine Arts Museum,,
+379000000A_000031,2,park,二二八和平公園,228 Peace Memorial Park,,
+379000000A_000032,0,,台北當代藝術館,,,it closes in January 2027 for about three years
+379000000A_000033,3,museum,北投溫泉博物館,Beitou Hot Spring Museum,,
+379000000A_000036,2,stage,光點台北,SPOT Taipei Film House,,
+379000000A_000038,0,,牯嶺街小劇場,,,only open for shows
+379000000A_000043,2,museum,凱達格蘭文化館,Ketagalan Culture Center,,
+379000000A_000045,2,sight,四四南村,Forty-Four South Village,,
+379000000A_000051,2,museum,樹火紀念紙博物館,Suho Paper Museum,,
+379000000A_000053,2,park,芝山文化生態綠園,Zhishan Cultural and Ecological Garden,,
+379000000A_000056,0,,臺北市藝文推廣處_城市舞台,,,only open for shows
+379000000A_000057,2,museum,袖珍博物館,Miniatures Museum of Taiwan,,
+379000000A_000063,0,,芝山巖惠濟宮,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000065,3,temple,行天宮,Xingtian Temple,,
+379000000A_000066,2,temple,北投普濟寺,Beitou Puji Temple,,
+379000000A_000068,3,temple,艋舺龍山寺,Longshan Temple,,
+379000000A_000069,3,temple,台北霞海城隍廟,Xiahai City God Temple,,
+379000000A_000070,2,temple,台北天后宮,Taipei Tianhou Temple,,
+379000000A_000071,2,temple,松山慈祐宮,Songshan Ciyou Temple,,
+379000000A_000072,2,temple,士林慈諴宮,Shilin Cixian Temple,,
+379000000A_000073,2,temple,艋舺清水巖,Bangka Qingshui Temple,,
+379000000A_000074,2,temple,艋舺青山宮,Bangka Qingshan Temple,,
+379000000A_000075,2,temple,劍潭古寺,Jiantan Ancient Temple,,
+379000000A_000076,3,temple,關渡宮,Guandu Temple,,
+379000000A_000079,2,temple,景美集應廟,Jingmei Jiying Temple,,
+379000000A_000080,0,,天主教台北聖家堂,,,nothing special for a visitor
+379000000A_000081,0,,李春生紀念教會,,,one look from the street
+379000000A_000082,2,temple,臺北清真寺,Taipei Grand Mosque,,
+379000000A_000084,3,sight,西門紅樓,The Red House,,
+379000000A_000085,2,house,圓山別邸 MAISON ACME,MAISON ACME (formerly Taipei Story House),,
+379000000A_000086,2,temple,臺北孔廟,Taipei Confucius Temple,,
+379000000A_000087,3,street,剝皮寮歷史街區,Bopiliao Historic Block,,
+379000000A_000088,2,sight,北門（承恩門）,North Gate,,
+379000000A_000089,2,sight,總統府,Presidential Office Building,,
+379000000A_000092,0,,小南門_重熙門,,,one look from the street
+379000000A_000093,0,,國立臺灣大學醫學院附設醫院_西址,,,one look from the street
+379000000A_000095,0,,東門_景福門,,,one look from the street
+379000000A_000096,0,,南門_麗正門,,,one look from the street
+379000000A_000097,0,,臺灣菸酒股份有限公司_菸酒專賣局,,,one look from the street
+379000000A_000098,0,,臺北賓館,,,"by appointment, or seldom open"
+379000000A_000099,0,,大稻埕辜宅,,,one look from the street
+379000000A_000101,2,sight,圓山大飯店,The Grand Hotel,,
+379000000A_000102,0,,臺北北門郵局_臺北901支,,,one look from the street
+379000000A_000104,2,house,玫瑰古蹟－蔡瑞月舞蹈研究社,Rose Historic Site (Tsai Jui-yueh Dance Institute),,
+379000000A_000105,3,street,迪化街,Dihua Street,,
+379000000A_000177,0,,五指山系_劍潭山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000180,0,,五指山系_白鷺鷥山_康樂山_明舉山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000181,0,,五指山系_金面山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000184,0,,南港山系_虎山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000185,0,,南港山系_象山親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000186,0,,二格山系_仙跡岩親山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000190,3,park,大安森林公園,Daan Forest Park,,
+379000000A_000192,2,temple,行天宮北投分宮,"Xingtian Temple, Beitou Branch",,
+379000000A_000193,2,stage,臺北市中山堂,Zhongshan Hall,,
+379000000A_000197,2,museum,長榮海事博物館,Evergreen Maritime Museum,,
+379000000A_000198,3,park,大湖公園,Dahu Park,,
+379000000A_000199,2,park,碧湖公園,Bihu Park,,
+379000000A_000201,0,,內溝溪生態步道,,,nothing special for a visitor
+379000000A_000202,2,park,北投公園,Beitou Park,,
+379000000A_000203,2,stage,國家兩廳院,National Theater and Concert Hall,,
+379000000A_000207,0,,和平青草園_萬華402號公園,,,nothing special for a visitor
+379000000A_000210,3,sight,地熱谷,Thermal Valley,,
+379000000A_000212,3,house,北投圖書館,Beitou Public Library,,
+379000000A_000213,0,,美堤碼頭,,,nothing special for a visitor
+379000000A_000214,0,,錫口(彩虹)碼頭,,,nothing special for a visitor
+379000000A_000217,3,sight,台北101,Taipei 101,,
+379000000A_000218,2,park,糖廍文化園區,Sugar Refinery Cultural Park,,
+379000000A_000220,2,museum,臺大醫學人文博物館,NTU Museum of Medical Humanities,,
+379000000A_000223,2,house,紀州庵文學森林,Kishu An Forest of Literature,,
+379000000A_000225,2,museum,郭元益糕餅博物館,Kuo Yuan Ye Museum of Cake and Pastry,,
+379000000A_000228,2,park,新生公園玫瑰園,"Taipei Rose Garden, Xinsheng Park",,
+379000000A_000230,0,,碧湖步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000232,2,house,殷海光故居,Yin Hai-kuang's Former Residence,,
+379000000A_000235,0,,西園29服飾創作基地_臺北服飾文化館,,,a working building
+379000000A_000237,2,sight,松山機場觀景台,Songshan Airport Observation Deck,,
+379000000A_000240,0,,蒲添生雕塑紀念館,,,"by appointment, or seldom open"
+379000000A_000241,2,house,青田七六,Qingtian 76,,
+379000000A_000242,0,,建成圓環,,,nothing special for a visitor
+379000000A_000243,2,sight,彩虹橋,Rainbow Bridge,,
+379000000A_000248,2,museum,鄭南榕紀念館,Cheng Nan-jung Liberty Museum,,
+379000000A_000250,0,,艋舺公園,,,nothing special for a visitor
+379000000A_000253,0,,學學文化創意基金會,,,a working building
+379000000A_000254,2,campus,國立臺北藝術大學,Taipei National University of the Arts,,
+379000000A_000256,3,sight,寶藏巖國際藝術村,Treasure Hill Artist Village,,
+379000000A_000259,0,,國立臺灣大學法律學院,,,a working building
+379000000A_000260,3,park,臺北植物園,Taipei Botanical Garden,,
+379000000A_000261,0,,富陽自然生態公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000262,0,,圓山水神社,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000263,0,,延平河濱公園,,,nothing special for a visitor
+379000000A_000264,3,campus,國立臺灣大學,National Taiwan University,,
+379000000A_000267,2,museum,國史館,Academia Historica,,
+379000000A_000268,2,park,花博公園,Taipei Expo Park,,
+379000000A_000271,2,sight,臺北小巨蛋（冰上樂園）,Taipei Arena and its ice rink,,
+379000000A_000272,2,temple,松山慈惠堂,Songshan Cihui Temple,,
+379000000A_000273,2,park,華江雁鴨自然公園,Huajiang Wild Duck Nature Park,,
+379000000A_000294,2,park,南港公園,Nangang Park,,
+379000000A_000317,0,,興隆公園,,,nothing special for a visitor
+379000000A_000318,0,,仙岩公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000347,0,,大稻埕戲苑,,,only open for shows
+379000000A_000348,0,,臺北市交通資訊中心,,,a working building
+379000000A_000349,0,,河流彎曲之處，域見繁花光穹,,,one look from the street
+379000000A_000353,0,,士林神農宮,,,nothing special for a visitor
+379000000A_000354,0,,三腳渡擺渡口,,,nothing special for a visitor
+379000000A_000356,2,sight,西本願寺廣場,Nishi Honganji Square,,
+379000000A_000357,0,,艋舺地藏庵,,,nothing special for a visitor
+379000000A_000358,0,,陳德星堂,,,"by appointment, or seldom open"
+379000000A_000359,0,,台灣基督長老教會大稻埕教會,,,one look from the street
+379000000A_000361,0,,蔣渭水紀念公園,,,nothing special for a visitor
+379000000A_000362,0,,臺北監獄圍牆遺蹟,,,one look from the street
+379000000A_000366,2,temple,臺灣省城隍廟,Taiwan Provincial City God Temple,,
+379000000A_000367,0,,國立臺灣藝術教育館,,,part of a bigger one that is in: 臺北植物園
+379000000A_000371,0,,文山公民會館,,,nothing special for a visitor
+379000000A_000374,0,,北投公民會館,,,nothing special for a visitor
+379000000A_000377,0,,吉慶社區_聖誕巷,,,only in December
+379000000A_000378,0,,富民生態公園,,,nothing special for a visitor
+379000000A_000380,2,park,象山公園,Xiangshan Park,,
+379000000A_000381,2,temple,松山奉天宮,Songshan Fengtian Temple,,
+379000000A_000385,2,temple,臺北文昌宮,Taipei Wenchang Temple,,
+379000000A_000387,0,,台灣基督長老教會_中山教會,,,one look from the street
+379000000A_000388,0,,芝山公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000389,2,house,南門町三二三,Nanmon-cho 323,,
+379000000A_000390,0,,古亭河濱公園,,,nothing special for a visitor
+379000000A_000393,2,temple,臨濟護國禪寺,Linji Huguo Chan Temple,,
+379000000A_000394,2,shops,三創生活園區,Syntrend Creative Park,,
+379000000A_000396,0,,幾米月亮公車,,,one look from the street
+379000000A_000399,0,,通化公園,,,nothing special for a visitor
+379000000A_000400,2,house,錦町日式宿舍群,Nishiki-cho Japanese Dormitories,,
+379000000A_000401,2,park,榮星花園公園,Rongxing Garden Park,,
+379000000A_000402,2,sight,幾米主題南港站,Jimmy Liao's Nangang Station,,
+379000000A_000403,0,,大直植福宮,,,nothing special for a visitor
+379000000A_000404,3,temple,法鼓山農禪寺,Nung Chan Monastery,,
+379000000A_000407,0,,福州山公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_000409,0,,遼寧公園,,,nothing special for a visitor
+379000000A_000410,2,shops,瓶蓋工廠台北製造所,POPOP Taipei,,
+379000000A_000411,0,,敦安公園,,,nothing special for a visitor
+379000000A_000413,3,shops,美麗華百樂園,Miramar Entertainment Park,,
+379000000A_000416,0,,三重世貿公園,,,nothing special for a visitor
+379000000A_000417,0,,捷運北門站_台北鐵道局,,,one look from the street
+379000000A_000418,0,,大稻埕慈聖宮,,,the same as 379000000A_001586
+379000000A_000419,0,,李臨秋故居,,,"by appointment, or seldom open"
+379000000A_000420,0,,臺北迪化街郵局,,,a working building
+379000000A_001531,0,,關渡水岸公園,,,nothing special for a visitor
+379000000A_001533,2,museum,孫運璿科技．人文紀念館,Sun Yun-suan Memorial Museum,,
+379000000A_001534,2,street,青草巷,Herb Lane,,
+379000000A_001535,3,night market,華西街觀光夜市,Huaxi Street Night Market,,stands for the whole Wanhua night market
+379000000A_001536,3,night market,士林夜市,Shilin Night Market,,
+379000000A_001538,3,night market,饒河街觀光夜市,Raohe Street Night Market,,
+379000000A_001540,2,shops,五分埔,Wufenpu Garment District,,
+379000000A_001541,0,,迪化街年貨大街,,,the same as 379000000A_000105
+379000000A_001544,0,,博愛路_漢口街_相機街,,,everyday or wholesale shopping
+379000000A_001545,0,,文昌街_家具街,,,everyday or wholesale shopping
+379000000A_001546,0,,重慶南路_書店街,,,everyday or wholesale shopping
+379000000A_001547,0,,和平西路三段_鳥店街,,,everyday or wholesale shopping
+379000000A_001548,0,,沅陵商店街_鞋子街,,,everyday or wholesale shopping
+379000000A_001550,0,,西園路_佛具街,,,everyday or wholesale shopping
+379000000A_001554,0,,中山北路婚紗街,,,everyday or wholesale shopping
+379000000A_001556,0,,甘州街_茶葉街,,,everyday or wholesale shopping
+379000000A_001557,2,shops,誠品R79,Eslite R79 Underground Book Street,,
+379000000A_001558,2,street,行天宮命理街,Fortune-Telling Street,,
+379000000A_001560,3,night market,寧夏夜市,Ningxia Night Market,,
+379000000A_001561,2,night market,景美夜市,Jingmei Night Market,,
+379000000A_001562,3,night market,臨江街觀光夜市,Linjiang Street Night Market,,
+379000000A_001563,2,night market,雙城街夜市,Shuangcheng Street Night Market,,
+379000000A_001564,3,night market,南機場夜市,Nanjichang Night Market,,
+379000000A_001565,0,,廣州街觀光夜市,,,the same as 379000000A_001535
+379000000A_001566,0,,梧州街觀光夜市,,,the same as 379000000A_001535
+379000000A_001567,2,night market,遼寧街夜市,Liaoning Street Night Market,,
+379000000A_001568,2,night market,大龍街夜市,Dalong Street Night Market,,
+379000000A_001569,0,,西昌街觀光夜市,,,the same as 379000000A_001535
+379000000A_001570,3,night market,延三夜市,Yansan Night Market,,
+379000000A_001572,3,street,西門町,Ximending,,
+379000000A_001573,3,shops,信義商圈,Xinyi Shopping District,,
+379000000A_001574,2,market,建國假日玉市,Jianguo Weekend Jade Market,,
+379000000A_001577,2,market,建國假日花市,Jianguo Weekend Flower Market,,
+379000000A_001579,2,street,四平陽光商圈,Siping Street Shopping Area,,
+379000000A_001580,0,,龍山寺地下街,,,everyday or wholesale shopping
+379000000A_001581,2,street,富錦街,Fujin Street,,
+379000000A_001582,0,,東區地下街,,,everyday or wholesale shopping
+379000000A_001583,2,shops,後站商圈,Taipei Rear Station Shopping Area,,
+379000000A_001584,0,,艋舺服飾商圈,,,everyday or wholesale shopping
+379000000A_001585,2,market,永樂市場,Yongle Market,,
+379000000A_001586,2,market,慈聖宮前小吃區,Cisheng Temple Food Stalls,,the food stalls in front of the temple
+379000000A_001587,3,street,永康街,Yongkang Street,,
+379000000A_001588,3,street,心中山線形公園,Xinzhongshan Linear Park,,
+379000000A_001589,2,street,中山北路條通商圈,"Tiaotong, the lanes off Zhongshan North Road",,
+379000000A_001590,2,market,臺北魚市,Taipei Fish Market,,
+379000000A_001591,2,shops,台北地下街,Taipei City Mall,,
+379000000A_001592,3,sight,華山1914文化創意產業園區,Huashan 1914 Creative Park,,
+379000000A_001593,0,,濱江果菜市場,,,everyday or wholesale shopping
+379000000A_001595,2,market,南門市場,Nanmen Market,25.03234 121.51823,the source still has the place it had while this was rebuilt
+379000000A_001596,2,market,晴光市場,Qingguang Market,,
+379000000A_001685,0,,福林公園,,,nothing special for a visitor
+379000000A_001726,0,,臺鐵臺北車站,,,a working building
+379000000A_001733,2,park,逸仙公園,Yixian Park,,with the house where Sun Yat-sen stayed
+379000000A_001736,2,museum,國立臺灣博物館南門館,"National Taiwan Museum, Nanmen Branch",,
+379000000A_001740,2,sight,新北投車站,Xinbeitou Historic Station,,
+379000000A_001794,2,market,MAJI集食行樂,MAJI Square,,
+379000000A_001798,2,market,新富町文化市場,U-mkt (Xinfuding Cultural Market),,
+379000000A_001800,0,,松山火車站,,,a working building
+379000000A_001802,0,,天人境界,,,one look from the street
+379000000A_001804,2,house,王大閎建築劇場,Wang Da-hong House Theatre,,
+379000000A_001809,3,sight,松山文創園區,Songshan Cultural and Creative Park,,
+379000000A_001810,0,,龍山文創基地,,,a working building
+379000000A_001864,0,,誠品畫廊,,,a commercial gallery
+379000000A_001875,0,,非畫廊Beyond Gallery,,,a commercial gallery
+379000000A_001979,2,museum,臺灣新文化運動紀念館,Taiwan New Cultural Movement Memorial Museum,,
+379000000A_001981,3,street,東區商圈,The East District,,
+379000000A_001983,0,,大院子,,,"by appointment, or seldom open"
+379000000A_002165,2,park,樂活公園,Lohas Park,,
+379000000A_002166,2,sight,6號彩虹,Rainbow Six,,
+379000000A_002169,0,,臺北市議會,,,a working building
+379000000A_002170,0,,新新公園,,,nothing special for a visitor
+379000000A_002172,2,stage,臺灣戲曲中心,Taiwan Traditional Theatre Center,,
+379000000A_002173,0,,東三水街市場_新富市場,,,nothing special for a visitor
+379000000A_002176,0,,林森_康樂公園,,,nothing special for a visitor
+379000000A_002177,2,house,郭子儀紀念堂,Guo Ziyi Memorial Hall,,
+379000000A_002179,0,,公館水岸廣場,,,nothing special for a visitor
+379000000A_002181,2,street,公館商圈,Gongguan Shopping Area,,
+379000000A_002194,0,,圓山自然景觀公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_002197,2,park,北投社三層崎公園,Sancengqi Park,,
+379000000A_002201,2,stage,臺北流行音樂中心,Taipei Music Center,,
+379000000A_002206,3,stage,臺北表演藝術中心,Taipei Performing Arts Center,,
+379000000A_002215,2,sight,i-Ride TAIPEI 飛行劇院,i-Ride Taipei,,
+379000000A_002216,2,house,臺灣文學基地,Taiwan Literature Base,,
+379000000A_002217,0,,中央藝文公園_華山大草原遊戲場,,,nothing special for a visitor
+379000000A_002236,0,,香堤大道廣場,,,nothing special for a visitor
+379000000A_002250,0,,舞蝶共融遊戲場,,,nothing special for a visitor
+379000000A_002256,2,sight,歪腰郵筒,The Leaning Mailboxes,,
+379000000A_002257,0,,花博公園_花之隧道,,,part of a bigger one that is in: 花博公園
+379000000A_002261,2,museum,新芳春茶行,Sin Hong Choon Tea Company,,
+379000000A_002262,2,park,永春陂生態濕地公園,Yongchunpi Wetland Park,,
+379000000A_002263,3,street,赤峰街,Chifeng Street,,
+379000000A_002264,0,,東和禪寺,,,one look from the street
+379000000A_002269,0,,大溝溪生態治水園區,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+379000000A_002270,0,,內湖737商圈,,,nothing special for a visitor
+379000000A_002273,0,,臺北市政府,,,a working building
+379000000A_002274,0,,台灣設計館,,,part of a bigger one that is in: 松山文創園區
+379000000A_002336,0,,臺灣電力株式會社社長宿舍,,,one look from the street
+379000000A_002342,0,,楊英風美術館,,,"by appointment, or seldom open"
+379000000A_002346,2,museum,臺灣股票博物館,Taiwan Stock Museum,,
+379000000A_002365,0,,彩虹起跑線,,,one look from the street
+379000000A_002374,0,,湖山六號公園,,,nothing special for a visitor
+379000000A_002375,0,,松錦公園,,,nothing special for a visitor
+379000000A_002576,3,museum,國立臺灣博物館鐵道部園區,"National Taiwan Museum, Railway Department Park",,
+379000000A_002636,2,house,靜心苑,"Jingxinyuan, a former sanatorium director's house",,
+379000000A_002638,0,,大稻埕公園,,,nothing special for a visitor
+379000000A_002639,0,,五分吊橋遺址,,,nothing special for a visitor
+379000000A_002640,0,,內湖葫蘆洲吊橋橋墩,,,nothing special for a visitor
+379000000A_002642,2,street,溫羅汀,"Wenluoting, bookshops and cafés",,
+379000000A_002649,0,,捷運綠廊,,,nothing special for a visitor
+379000000A_002650,2,market,城中市場,Chengzhong Market,,
+379000000A_002651,2,night market,師大夜市,Shida Night Market,,
+379000000A_002652,0,,吳興街商圈,,,nothing special for a visitor
+379000000A_002654,0,,CITYLINK南港店,,,everyday or wholesale shopping
+379000000A_002655,0,,東湖哈拉影城,,,everyday or wholesale shopping
+379000000A_002663,0,,天狗庵史蹟公園,,,nothing special for a visitor
+379000000A_002664,0,,艋舺水仙宮舊址,,,nothing special for a visitor
+379000000A_002665,0,,艋舺老街(台北第一街),,,nothing special for a visitor
+379000000A_003675,0,,N24 台北方舟,,,a working building
+379000000A_003677,0,,渭水驛站,,,nothing special for a visitor
+379000000A_003812,2,sight,臺北大巨蛋,Taipei Dome,,
+379000000A_003813,0,,艋舺夜市(俗稱萬華夜市),,,the same as 379000000A_001535
+379000000A_003824,0,,南港展覽館,,,only open for shows
+382000000A_107161,3,night market,永和樂華夜市,Lehua Night Market,,
+382000000A_107166,3,night market,新莊廟街夜市,Xinzhuang Temple Street Night Market,,
+382000000A_107424,2,night market,蘆洲廟口夜市,Luzhou Temple Night Market,,
+382000000A_109613,3,water,碧潭風景區,Bitan,,
+382000000A_109616,3,museum,鶯歌陶瓷博物館,Yingge Ceramics Museum,,
+382000000A_109617,2,museum,三峽歷史文物館,Sanxia History Museum,,
+382000000A_109622,3,temple,三峽清水祖師廟,Sanxia Qingshui Zushi Temple,,
+382000000A_109635,0,,板橋火車站旅遊服務中心,,,a working building
+382000000A_109656,2,park,紅樹林自然保留區,Mangrove Nature Reserve,,
+382000000A_109658,3,street,淡水老街,Tamsui Old Street,,
+382000000A_109659,3,water,淡水漁人碼頭,Tamsui Fisherman's Wharf,,
+382000000A_109664,3,street,三峽老街,Sanxia Old Street,,
+382000000A_109670,2,museum,世界宗教博物館,Museum of World Religions,,
+382000000A_109673,3,house,林本源園邸,Lin Family Mansion and Garden,,
+382000000A_109677,2,temple,鄞山寺,Yinshan Temple,,
+382000000A_109683,0,,文昌祠,,,nothing special for a visitor
+382000000A_109684,2,temple,新莊廣福宮,Xinzhuang Guangfu Temple,,
+382000000A_109685,2,temple,新莊慈祐宮,Xinzhuang Ciyou Temple,,
+382000000A_109686,0,,武聖廟,,,nothing special for a visitor
+382000000A_109693,0,,新莊廟街商圈,,,the same as 382000000A_107166
+382000000A_109698,0,,响仁和鐘鼓廠,,,"by appointment, or seldom open"
+382000000A_109711,3,night market,湳雅觀光夜市,Nanya Night Market,,
+382000000A_109712,2,temple,接雲寺,Jieyun Temple,,
+382000000A_109714,0,,板橋農村公園,,,nothing special for a visitor
+382000000A_109718,0,,新北市藝文中心,,,only open for shows
+382000000A_109723,0,,板橋後站商圈(府中商圈),,,nothing special for a visitor
+382000000A_109732,2,temple,板橋慈惠宮,Banqiao Cihui Temple,,
+382000000A_109745,0,,湳仔溝自行車道,,,nothing special for a visitor
+382000000A_109764,0,,江子翠河口景觀河濱公園,,,nothing special for a visitor
+382000000A_109781,0,,新北市軍人忠靈祠(武器公園),,,a cemetery
+382000000A_109836,0,,宏德宮,,,nothing special for a visitor
+382000000A_109987,2,street,新店老街,Xindian Old Street,,
+382000000A_110096,0,,碧潭吊橋,,,the same as 382000000A_109613
+382000000A_110100,0,,太平宮,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+382000000A_110103,0,,潤濟宮,,,nothing special for a visitor
+382000000A_110192,0,,保福宮,,,nothing special for a visitor
+382000000A_110194,2,street,中興街（韓國街）,"Zhongxing Street, the Korean street",,
+382000000A_110227,2,park,八二三紀念公園,823 Memorial Park,,
+382000000A_110246,3,street,華新街（緬甸街）,"Huaxin Street, Little Burma",,
+382000000A_110306,0,,海山神社遺跡,,,nothing special for a visitor
+382000000A_110334,0,,三重林氏古厝(崇德居),,,"by appointment, or seldom open"
+382000000A_110339,2,street,碧華布街,Bihua Fabric Street,,
+382000000A_110341,3,night market,三和觀光夜市,Sanhe Night Market,,
+382000000A_110343,3,park,新北大都會公園,New Taipei Metropolitan Park,,
+382000000A_110354,0,,義塚大墓公,,,a cemetery
+382000000A_110360,0,,土城廣承岩寺,,,nothing special for a visitor
+382000000A_110370,2,sight,三峽拱橋,Sanxia Arch Bridge,,
+382000000A_110399,2,temple,淡水龍山寺,Tamsui Longshan Temple,,
+382000000A_110406,2,temple,淡水福佑宮,Tamsui Fuyou Temple,,
+382000000A_110409,2,temple,淡水禮拜堂,Tamsui Church,,
+382000000A_110411,2,museum,滬尾偕醫館,Hobe Mackay Hospital,,
+382000000A_110415,2,sight,淡水文化園區－殼牌倉庫,"Tamsui Cultural Park, the former Shell warehouses",,
+382000000A_110417,0,,淡水氣候觀測所,,,a working building
+382000000A_110421,0,,滬尾水道,,,nothing special for a visitor
+382000000A_110422,2,house,多田榮吉故居,Tada Eikichi's Former Residence,,
+382000000A_110427,0,,公司田溪程氏古厝,,,nothing special for a visitor
+382000000A_110430,2,museum,淡江大學海事博物館,Tamkang University Maritime Museum,,
+382000000A_110431,2,house,淡水紅樓,Red Castle 1899,,
+382000000A_110440,2,museum,三協成糕餅博物館,San Xie Cheng Cake Museum,,
+382000000A_110510,2,water,新店渡船頭,Xindian Rowing Ferry,,
+382000000A_110546,2,museum,三峽染工坊,Sanxia Indigo Dyeing Workshop,,
+382000000A_110619,0,,金色水岸自行車道,,,nothing special for a visitor
+382000000A_110633,2,sight,新北市政府景觀瞭望台,New Taipei City Hall Observation Deck,,
+382000000A_110661,3,street,鶯歌老街,Yingge Old Street,,
+382000000A_110669,0,,新店文史館,,,nothing special for a visitor
+382000000A_110708,2,museum,楊三郎美術館,Yang San-lang Art Museum,,
+382000000A_110761,0,,許新旺陶瓷紀念博物館,,,the same as 382000000A_403122
+382000000A_110790,2,sight,空軍三重一村,Air Force Sanchong First Village,,
+382000000A_110797,0,,北大特區藝術大道,,,nothing special for a visitor
+382000000A_110804,0,,山宛然客家布袋戲團,,,only open for shows
+382000000A_110825,0,,新店溪自行車道,,,nothing special for a visitor
+382000000A_110836,0,,新北市政府行政大樓,,,the same as 382000000A_110633
+382000000A_110837,0,,博愛藝術街,,,nothing special for a visitor
+382000000A_110851,0,,小赤壁,,,part of a bigger one that is in: 碧潭風景區
+382000000A_110877,2,house,蘆洲李宅,Luzhou Lee Residence,,
+382000000A_110901,0,,板橋車站,,,a working building
+382000000A_110960,0,,幸福水漾公園,,,part of a bigger one that is in: 新北大都會公園
+382000000A_110969,0,,玉美人孕婦裝觀光工廠,,,everyday or wholesale shopping
+382000000A_110972,0,,鶯歌車站,,,a working building
+382000000A_111403,2,water,淡水渡船頭,Tamsui Ferry Pier,,
+382000000A_112381,2,park,陽光運動園區,Sunshine Sports Park,,
+382000000A_112392,0,,甘樂文創展演空間,,,the same as A25000000E_000051
+382000000A_112404,2,stage,府中15,Fuzhong 15,,
+382000000A_112412,0,,汪洋居古厝,,,one look from the street
+382000000A_112500,0,,米靈岸音樂劇場,,,only open for shows
+382000000A_112670,0,,新店溪陽光橋,,,one look from the street
+382000000A_112673,0,,王鼎時間科藝體驗館,,,"by appointment, or seldom open"
+382000000A_112746,0,,阮的肉干產業概念館,,,nothing special for a visitor
+382000000A_112783,0,,淡水藝術工坊,,,nothing special for a visitor
+382000000A_112799,0,,藍染遊客服務中心,,,nothing special for a visitor
+382000000A_209657,2,water,淡水金色水岸,Tamsui Golden Waterfront,,
+382000000A_302753,0,,新板特區,,,nothing special for a visitor
+382000000A_302758,2,sight,新北市市民廣場,New Taipei City Plaza,,
+382000000A_400297,2,house,得忌利士洋行,Douglas Lapraik & Co. Building,,
+382000000A_400300,2,house,新北市立圖書館總館,New Taipei City Library,,
+382000000A_400312,0,,中和恐龍園區,,,nothing special for a visitor
+382000000A_402213,0,,土城藝文館,,,nothing special for a visitor
+382000000A_402222,0,,淡水漁人舞台,,,the same as 382000000A_109659
+382000000A_402304,0,,和美山登山步道,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+382000000A_402691,2,sight,板橋放送所,Banqiao Broadcasting Station,,
+382000000A_402787,2,street,淡水重建街,Chongjian Street,,
+382000000A_402791,2,house,國立臺灣圖書館,National Taiwan Library,,
+382000000A_402836,0,,新北市立圖書館林口分館,,,nothing special for a visitor
+382000000A_402867,0,,幸運草地景溜滑梯,,,part of a bigger one that is in: 新北大都會公園
+382000000A_402920,2,night market,興南夜市,Xingnan Night Market,,
+382000000A_402934,2,sight,辰光橋,Chenguang Bridge,,
+382000000A_402944,0,,新北市滬尾防災宣導主題館,,,nothing special for a visitor
+382000000A_403022,0,,員山公園,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+382000000A_403026,2,water,中港大排親水步道,Zhonggang Canal Promenade,,
+382000000A_403091,2,campus,國立臺北大學,National Taipei University,,
+382000000A_403104,2,museum,聖瑪莉丹麥麵包莊園,Sunmerry Danish Bread Manor,,
+382000000A_403122,2,museum,新旺集瓷,The Shu's Pottery,,
+382000000A_403309,3,shops,MITSUI OUTLET PARK 林口,Mitsui Outlet Park Linkou,,
+382000000A_403314,0,,公司田溪自行車道,,,nothing special for a visitor
+382000000A_403331,0,,鶯歌陶趣家馬賽克DIY工坊,,,nothing special for a visitor
+382000000A_403334,2,museum,臺華窯,Tai-Hwa Pottery,,
+382000000A_403340,0,,迪毅堂,,,nothing special for a visitor
+382000000A_403425,0,,土城媽祖田運動公園,,,nothing special for a visitor
+382000000A_403426,0,,碧華寺,,,nothing special for a visitor
+382000000A_403478,2,shops,宏匯廣場,Honhui Plaza,,
+382000000A_403479,0,,新莊晶冠廣場,,,nothing special for a visitor
+382000000A_403482,2,museum,國家電影及視聽文化中心,Taiwan Film and Audiovisual Institute,,
+382000000A_403483,2,temple,蘆洲湧蓮寺,Luzhou Yonglian Temple,,
+382000000A_403486,0,,願景館,,,nothing special for a visitor
+382000000A_403487,2,park,塭仔底濕地公園,Wenzidi Wetland Park,,
+382000000A_403519,2,park,斬龍山遺址文化公園,Zhanlongshan Archaeological Park,,
+382000000A_403520,0,,安心橋,,,one look from the street
+382000000A_403554,0,,安坑輕軌公共藝術,,,one look from the street
+382000000A_403559,0,,鶯歌永吉公園,,,nothing special for a visitor
+382000000A_403560,3,museum,新北市美術館,New Taipei City Art Museum,,
+382000000A_403581,0,,十四張歷史公園,,,the same as 382000000A_403712
+382000000A_403630,0,,鶯歌美食廣場,,,nothing special for a visitor
+382000000A_403689,2,museum,電幻1號所,Taipower D/S ONE,,
+382000000A_403690,0,,湳仔溝生態新樂園,,,nothing special for a visitor
+382000000A_403691,0,,碧潭堰,,,the same as 382000000A_109613
+382000000A_403712,2,house,新店十四張歷史建築園區,Shisizhang Historic Houses Park,,
+382000000A_403749,0,,Zepp New Taipei,,,only open for shows
+382000000A_403761,2,shops,裕隆城,Yulon City,,
+382000000A_403762,3,museum,白色恐怖景美紀念園區,Jing-Mei White Terror Memorial Park,,
+382000000A_403763,2,market,板橋黃石市場,Huangshi Market,,
+382000000A_403764,0,,新店大碧潭商圈（光明街商圈）,,,the same as 382000000A_109987
+382000000A_403767,0,,新北電競基地,,,nothing special for a visitor
+382000000A_403794,2,sight,淡江大橋,Danjiang Bridge,,
+A13020000G_000048,0,,新北：許新旺陶瓷紀念博物館,,,the same as 382000000A_110761
+A13020000G_000055,0,,新北：玉美人孕婦裝觀光工廠,,,the same as 382000000A_110969
+A13020000G_000097,0,,新北：王鼎時間科藝體驗館,,,the same as 382000000A_112673
+A13020000G_000177,0,,新北：聖瑪莉丹麥麵包莊園,,,the same as 382000000A_403104
+A25000000E_000051,0,,甘樂文創合習聚落,,,a workplace more than a sight
+A25000000E_000067,0,,板橋放送所 傳奇放送科藝文創園區,,,the same as 382000000A_402691
+A25000000E_000092,0,,新北市中和緬甸街區,,,the same as 382000000A_110246
+A25000000E_000100,2,museum,日星鑄字行,Ri Xing Type Foundry,,
+A25000000E_000106,0,,萬座曉劇場,,,only open for shows
+Q55603,0,,台北國際藝術村,,,the same as 379000000A_000256
+Q83101,0,,台北101,,,the same as 379000000A_000217
+Q540794,0,,中正紀念堂,,,the same as 379000000A_000023
+Q591131,3,park,臺北市立動物園,Taipei Zoo,24.99865 121.58105,"the main gate, not the middle"
+Q697118,0,,士林夜市,,,the same as 379000000A_001536
+Q697187,2,shops,光華數位新天地,Guang Hua Digital Plaza,,
+Q697314,0,,國父紀念館,,,the same as 379000000A_000024
+Q697319,0,,臺北市立美術館,,,the same as 379000000A_000030
+Q698627,3,sight,貓空纜車,Maokong Gondola,,the lower station of the gondola
+Q698701,0,,三峽清水祖師廟,,,the same as 382000000A_109622
+Q699040,0,,台北當代藝術館,,,it closes in January 2027 for about three years
+Q699348,3,temple,大龍峒保安宮,Dalongdong Baoan Temple,,
+Q706692,0,,國立臺灣博物館,,,the same as 379000000A_000022
+Q3330688,3,museum,國立歷史博物館,National Museum of History,,
+Q4391002,2,museum,二二八國家紀念館,National 228 Memorial Museum,,
+Q5116373,2,museum,郵政博物館,Postal Museum,,
+Q5363313,0,,華西街観光夜市,,,the same as 379000000A_001535
+Q6541958,0,,自由廣場,,,part of a bigger one that is in: 中正紀念堂
+Q6550027,0,,林家花園,,,the same as 382000000A_109673
+Q6727208,0,,臨江街觀光夜市,,,the same as 379000000A_001562
+Q6865171,0,,袖珍博物館,,,the same as 379000000A_000057
+Q6941061,0,,世界宗教博物館,,,the same as 382000000A_109670
+Q7012025,0,,鶯歌陶瓷博物館,,,the same as 382000000A_109616
+Q7314439,0,,國史館展場,,,the same as 379000000A_000267
+Q7676292,0,,撫臺街洋樓,,,"closed for now, says Google Maps in December 2026"
+Q7676322,0,,台北故事館,,,the same as 379000000A_000085
+Q7681508,0,,海事博物館,,,the same as 382000000A_110430
+Q10388950,2,temple,淡水清水巖,Tamsui Qingshui Temple,,
+Q10889031,0,,傅園,,,part of a bigger one that is in: 國立臺灣大學
+Q10891347,0,,郭子儀紀念堂,,,the same as 379000000A_002177
+Q10896465,0,,凱達格蘭文化館,,,the same as 379000000A_000043
+Q10899202,0,,剝皮寮歷史街區,,,the same as 379000000A_000087
+Q10901492,2,museum,國立臺灣博物館古生物館,"National Taiwan Museum, Natural History Branch",,the old Land Bank: fossils
+Q10902996,0,,北投溫泉博物館,,,the same as 379000000A_000033
+Q10914398,0,,糖廍文化園區,,,the same as 379000000A_000218
+Q10924612,0,,四四南村,,,the same as 379000000A_000045
+Q10927209,0,,台大校史館,,,part of a bigger one that is in: 國立臺灣大學
+Q10927215,0,,物理文物廳,,,part of a bigger one that is in: 國立臺灣大學
+Q10927228,0,,農業陳列館,,,part of a bigger one that is in: 國立臺灣大學
+Q10927230,0,,國立臺灣大學醫學人文博物館,,,the same as 379000000A_000220
+Q10927243,0,,國立台灣藝術教育館,,,the same as 379000000A_000367
+Q10928336,0,,北投地熱谷,,,the same as 379000000A_000210
+Q11060183,0,,師大商圈,,,the same as 379000000A_002651
+Q11073257,0,,情人橋,,,the same as 382000000A_109659
+Q11090153,0,,白色恐怖景美紀念園區,,,the same as 382000000A_403762
+Q11095797,0,,李國鼎故居,,,"by appointment, or seldom open"
+Q11104372,0,,松山文創園區,,,the same as 379000000A_001809
+Q11120852,0,,樂華夜市,,,the same as 382000000A_107161
+Q11121789,0,,樹火紀念紙博物館,,,the same as 379000000A_000051
+Q11152318,0,,淡水禮拜堂,,,the same as 382000000A_110409
+Q11152321,0,,淡水紅樓,,,the same as 382000000A_110431
+Q11152342,0,,淡水龍山寺,,,the same as 382000000A_110399
+Q11176522,0,,黃氏節孝坊,,,part of a bigger one that is in: 二二八和平公園
+Q13499289,0,,自來水博物館,,,the same as 379000000A_000028
+Q13511804,3,museum,臺北市立天文科學教育館,Taipei Astronomical Museum,,
+Q14594864,0,,華山文創園區,,,the same as 379000000A_001592
+Q14608064,2,museum,關渡美術館,Kuandu Museum of Fine Arts,,
+Q14920625,0,,長榮海事博物館,,,the same as 379000000A_000197
+Q15209393,0,,鄭南榕自由紀念館,,,the same as 379000000A_000248
+Q15212225,0,,海關博物館,,,"by appointment, or seldom open"
+Q15224884,2,museum,鳳甲美術館,Hong-gah Museum,,
+Q15260367,0,,臺大檔案館,,,part of a bigger one that is in: 國立臺灣大學
+Q15260387,0,,動物博物館,,,part of a bigger one that is in: 國立臺灣大學
+Q15275315,0,,三峽區歷史文物館,,,the same as 382000000A_109617
+Q15908677,0,,醉月湖,,,part of a bigger one that is in: 國立臺灣大學
+Q15909420,0,,人類學博物館,,,part of a bigger one that is in: 國立臺灣大學
+Q15909601,0,,植物標本館,,,part of a bigger one that is in: 國立臺灣大學
+Q15910120,0,,龍窯橋,,,one look from the street
+Q15915573,0,,芝山岩,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+Q15931752,0,,共同三松,,,part of a bigger one that is in: 國立臺灣大學
+Q15943112,0,,淡水鄞山寺(汀州會館),,,the same as 382000000A_109677
+Q16901071,0,,台北市客家文化會館,,,nothing special for a visitor
+Q16926585,0,,寧夏夜市,,,the same as 379000000A_001560
+Q16929085,0,,滬尾偕醫館,,,the same as 382000000A_110411
+Q17023139,2,museum,臺北偶戲館,Puppetry Art Center of Taipei,,
+Q18208249,0,,王雲五紀念館,,,nothing special for a visitor
+Q19852166,0,,嘉禾新村,,,"closed for now, says Google Maps in December 2026"
+Q19853356,2,museum,臺北二二八紀念館,Taipei 228 Memorial Museum,,
+Q21016986,0,,歪腰郵筒,,,the same as 379000000A_002256
+Q22097591,0,,孫運璿科技．人文紀念館,,,the same as 379000000A_001533
+Q24837610,2,museum,阿嬤家－和平與女性人權館,Ama Museum,,
+Q28412769,0,,永和網溪別墅,,,"by appointment, or seldom open"
+Q30622020,0,,臺北市鄉土教育中心,,,the same as 379000000A_000087
+Q48901384,3,shops,LaLaport 南港,LaLaport Nangang,,
+Q48903592,0,,腊葉館,,,part of a bigger one that is in: 臺北植物園
+Q48911250,0,,新芳春,,,the same as 379000000A_002261
+Q56280845,0,,蒙藏文化中心,,,nobody gives its opening hours (December 2026)
+Q67934984,2,house,梅庭,Plum Garden,,
+Q69439648,0,,市長官邸藝文沙龍,,,"closed for now, says Google Maps in December 2026"
+Q97167858,3,museum,國家鐵道博物館,National Railway Museum,,
+Q97487318,0,,國立臺灣博物館鐵道部園區,,,the same as 379000000A_002576
+Q98000157,2,park,臺北市客家文化主題公園,Taipei Hakka Cultural Park,,
+Q98519196,2,museum,北師美術館,MoNTUE Art Museum,,
+Q101084385,2,sight,長福橋,Changfu Bridge,,
+Q101960690,0,,新北投火車站舊站房,,,the same as 379000000A_001740
+Q106019947,0,,楊三郎美術館,,,the same as 382000000A_110708
+Q106647503,0,,章嘉活佛舍利塔,,,"a hill: comes with 郊山, which looks at the rain and the sunset"
+Q107291825,0,,國立臺灣博物館 南門園區,,,the same as 379000000A_001736
+Q110231497,0,,空軍公墓,,,a cemetery
+Q115056406,0,,淡水日商中野宅,,,nothing special for a visitor
+Q124651893,0,,錦帶橋,,,part of a bigger one that is in: 大湖公園
+Q131219817,2,museum,小紅厝月經博物館,The Red House Period Museum,,
+Q131444333,3,museum,富邦美術館,Fubon Art Museum,,
+Q133067699,3,park,士林官邸,Shilin Official Residence,,
+Q133859314,0,,天狗庵史蹟公園,,,the same as 379000000A_002663
+Q140042167,0,,智慧化居住空間展示中心,,,"by appointment, or seldom open"
