@@ -1,0 +1,38 @@
+# PRODUCTION: the bot, always on. It comes back by itself after a crash, and with Docker after a reboot.
+#   Start, or update:  docker compose up -d --build --wait --wait-timeout 90     (waits until Telegram answers the bot)
+#   Logs:              docker compose logs -f
+#   Stop:              docker compose down                                       (-v also deletes the database)
+#   Go back:           git switch --detach <an older commit>, then start it
+# docker-compose.staging.yml is the rehearsal, with a test bot. Only its names, its restart and its subnet differ.
+name: random-taiwalk
+
+services:
+  bot:
+    build: .
+    image: random-taiwalk:latest
+    env_file: .env.production # copy .env.production.example, and fill it in; Git ignores it
+    environment:
+      TZ: Asia/Taipei
+    volumes:
+      - random-taiwalk-data:/data
+    networks: [default]
+    read_only: true # it writes only the database, and /tmp
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    restart: unless-stopped
+
+volumes:
+  random-taiwalk-data:
+    name: random-taiwalk-data
+
+networks:
+  # A pinned subnet, out of the PC's 10.89.0.0/16 for containers: Docker's own choice can clash with the home network.
+  default:
+    ipam:
+      config:
+        - subnet: 10.89.50.0/24

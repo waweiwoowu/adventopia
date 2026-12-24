@@ -28,16 +28,19 @@ shows one to three places within 15 minutes on foot.
 
 You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives you when you send it `/newbot`.
 
-1. Copy `.env.staging.example` to `.env.staging`, and put the token in it.
-2. Start the bot: `docker compose -f docker-compose.staging.yml up -d --build --wait`
-3. Send it `/draw`. It doesn't answer yet, but its log says which chat wrote:
-   `docker compose -f docker-compose.staging.yml logs`
-4. Put that id in `.env.staging`, start the bot again as in step 2, and send `/draw`.
+1. Copy `.env.production.example` to `.env.production`, and put the token in it.
+2. Start the bot: `docker compose up -d --build --wait --wait-timeout 90`
+3. Send it `/draw`. It doesn't answer yet, but its log says which chat wrote: `docker compose logs`
+4. Put that id in `.env.production`, start the bot again as in step 2, and send `/draw`.
 
 In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
 only if that was the last bot to write there.
 
-It needs nothing but Telegram: the places are in the image.
+It needs nothing but Telegram: the places are in the image. It comes back by itself after a crash, and after a reboot
+once Docker runs. To update it, `git pull` and start it again as in step 2.
+
+To rehearse a change first, give a test bot's token to `.env.staging`, and start `docker-compose.staging.yml`. Its first
+lines have the commands.
 
 ## Check it
 
