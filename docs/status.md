@@ -1,7 +1,7 @@
 # Status
 
 **Runs now:** the first piece of [the brief](brief.md). The bot draws one of 89 stations, with 235 places, in private chats
-and groups. `scripts/prove.py` proves it against a stand-in for Telegram. Staging waits for a test bot's token.
+and groups. `scripts/prove.py` proves it against a stand-in for Telegram. It runs on staging, with a test bot.
 
 **Next, choose one:**
 

@@ -34,6 +34,9 @@ You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives y
    `docker compose -f docker-compose.staging.yml logs`
 4. Put that id in `.env.staging`, start the bot again as in step 2, and send `/draw`.
 
+In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
+only if that was the last bot to write there.
+
 It needs nothing but Telegram: the places are in the image.
 
 ## Check it
