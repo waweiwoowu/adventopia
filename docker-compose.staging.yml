@@ -9,6 +9,8 @@ services:
     build: .
     # Its own tag, so that a staging build never replaces the image that production runs.
     image: random-taiwalk:candidate
+    # One test bot for all my projects: Docker refuses a second container with this name.
+    container_name: telegram-staging-bot
     env_file: .env.staging # copy .env.staging.example, and fill it in; Git ignores it
     environment:
       TZ: Asia/Taipei
