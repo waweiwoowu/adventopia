@@ -43,7 +43,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 [ 🚇 怎麼去 ]  [ 🚫 不適合我們 ]
 ```
 
-- **Only stations worth a trip:** 89 of the 155, each with two good places or a great one.
+- **Only stations worth a trip:** about 90 of the 155, each with two good places or a great one.
 - **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
   runs all day, every day.
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
@@ -94,6 +94,18 @@ The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest
 
 ## Update the places and the hikes
 
+GitHub does it on the first of every month, with [`data.yml`](.github/workflows/data.yml). If a place closed, opened
+again or is new, or a hike's bus or trail changed, it opens a pull request that says so. A hike whose bus or trail no
+longer works is left out until it does again. New sights come with 0 stars, so they aren't shown until you rate them.
+
+- To let it open pull requests: Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+  requests".
+- To start it now: `gh workflow run data.yml`
+- It waits while its last pull request is open. After 60 days without any change in the repo, GitHub stops it, and
+  `gh workflow enable data.yml` starts it again.
+
+To do it yourself, which you need after a change to one of the tables:
+
 ```
 uv run --no-sync python places/build.py --fresh
 uv run --no-sync python -m places.hikes
@@ -106,7 +118,7 @@ writes `src/adventopia/places.json`, and lists the sights that nobody has rated 
 
 The second measures the hikes in `places/hikes.csv` on the same map: how far, how steep, how long, and how often the
 buses come. It writes `src/adventopia/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
-no longer makes the ride. With `--fresh` it downloads the trails, the buses and the terrain again too. The top of
+no longer makes the ride. With `--fresh` it downloads the trails and the buses again too. The top of
 [`places/hikes.py`](places/hikes.py) explains the columns.
 
 ## Data and licences
@@ -122,7 +134,8 @@ under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/
 - **Most of the sights:** 交通部觀光署 2026 [觀光資訊資料庫](https://data.gov.tw/dataset/7777).
 - **The city's trails:** 臺北市政府工務局大地工程處 2026 [臺北市列管登山步道](https://data.gov.tw/dataset/145689).
 - **The buses:** 臺北市公共運輸處 2026 [路線、站牌與班表](https://data.gov.tw/dataset/129028).
-- **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729).
+- **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729). Its part for
+  Taipei is in `places/terrain.zip`, unchanged and under its own licence, the last one below.
 
 While it runs, the bot also reads the forecast and the warnings of the 中央氣象署
 ([open data](https://opendata.cwa.gov.tw)), and the [notices](https://www.geo.gov.taipei/) of the 大地工程處. Of all these

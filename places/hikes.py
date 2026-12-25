@@ -1,6 +1,6 @@
 """Writes src/adventopia/hikes.json: hikes on Taipei's hills, each from a metro station or bus stop to another.
 
-    uv run --no-sync python -m places.hikes [--fresh]
+    uv run --no-sync python -m places.hikes [--fresh] [--unattended]
 
 The city has 154 trails (data.gov.tw 145689), and most are too short to go out for. So each row of places/hikes.csv
 joins a few of them into a hike. It says what only a person can say:
@@ -20,9 +20,12 @@ Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minu
 buses come, by the city's timetable.
 
 It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, or if the way is
-closed or hard to find. The same goes for a rope or a climb on a hike without a note.
+closed or hard to find. The same goes for a rope or a climb on a hike without a note. With --unattended, as
+.github/workflows/data.yml runs it every month, it leaves that hike out instead, and says why in hikes.json. The hike
+comes back by itself once nothing is wrong with it.
 
-It needs Docker. What it downloads stays in .cache; --fresh gets it all again."""
+It needs Docker. What it downloads stays in .cache; --fresh gets it all again. The terrain model is in the repo, since
+its site refuses GitHub's computers."""
 
 import csv
 import gzip
@@ -39,7 +42,6 @@ from datetime import date
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 import osmium
 from osmium.filter import KeyFilter
@@ -53,9 +55,8 @@ TRAILS = (
     "https://data.taipei/api/dataset/b5726297-d172-4ba7-b5c4-31de38e184e1/resource/"
     "0d1d7db3-efc1-40d1-ad24-5a1a1f88e06b/download"
 )
-TERRAIN = "https://www.tgos.tw:443/MDE/VirtualDir_TC/Product/6dc9f9a5-484d-45b4-9373-80b2d080c051/" + quote(
-    "分幅_臺北市20MDEM(2026).zip"
-)
+# The edition of 2026, "分幅_臺北市20MDEM(2026).zip" at data.gov.tw/dataset/178729, as it was on this day.
+TERRAIN, TERRAIN_FROM = ROOT / "places" / "terrain.zip", "2026-12-25"
 BUSES = "https://tcgbusfs.blob.core.windows.net/blobbus/{}.gz"
 
 OFF = 40  # metres a point may be from the nearest path
@@ -248,13 +249,13 @@ class Way:
     steps: set[frozenset[int]]  # the map's points on it, in pairs
 
 
-def way(url: str, name: str, points: list[Point]) -> Way:
+def way(url: str, points: list[Point]) -> Way:
     """The planner's way through all the points."""
     where = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
     options = "overview=full&geometries=geojson&annotations=nodes&continue_straight=false"
     found = ask(f"{url}/route/v1/foot/{where}?{options}")
     if off := [points[i] for i, at in enumerate(found["waypoints"]) if at["distance"] > OFF]:
-        raise SystemExit(f"{name}: more than {OFF} m from any path: {off}")
+        raise SystemExit(f"more than {OFF} m from any path: {off}")
     route = found["routes"][0]
     steps = {frozenset(pair) for leg in route["legs"] for pair in pairwise(leg["annotation"]["nodes"])}
     return Way(route["distance"], [(lat, lon) for lon, lat in route["geometry"]["coordinates"]], steps)
@@ -320,56 +321,78 @@ def end(text: str, start: bool, near: Point, stations: dict[str, Station], buses
     return End(name, english, at, station.name, station.english, sorted(station.codes), lines, every)
 
 
+@dataclass
+class Sources:
+    """Everything that a hike is measured with."""
+
+    trails: dict[int, dict[str, str]]  # the city's, by number
+    stations: dict[str, Station]
+    buses: Buses
+    terrain: Terrain
+    dangers: dict[frozenset[int], str]
+    planner: str  # its address
+
+
+def measure(row: dict[str, str], of: Sources) -> dict[str, Any]:
+    """The hike in a row of the table. Stops with what is wrong with it, if anything is."""
+    numbers = [int(number) for number in row["trails"].split()]
+    if missing := set(numbers) - of.trails.keys():
+        raise SystemExit(f"the city has no trail {', '.join(map(str, sorted(missing)))}")
+    via = points(row["via"])
+    start = end(row["start"], True, via[0][2:], of.stations, of.buses)
+    finish = end(row["end"], False, via[-1][2:], of.stations, of.buses)
+    route = way(of.planner, [start.at, *(at[2:] for at in via), finish.at])
+    against = {of.dangers[step] for step in route.steps if step in of.dangers}
+    if against - {ROPE} or (against and not row["note"]):
+        raise SystemExit(f"the map calls a part of it {', '.join(sorted(against))}")
+    up, down = of.terrain.climb(route.line)
+    minutes = time(route.length, up, down)
+    rides = [f"{'/'.join(zh for zh, _ in e.lines)} every {e.every} min" for e in (start, finish) if e.lines]
+    print(
+        f"{row['name']}: {route.length / 1000:.1f} km, up {up:.0f} m, down {down:.0f} m, {minutes} min"
+        f"{'; ' if rides else ''}{', '.join(rides)}{'; it has ' + ROPE if against else ''}"
+    )
+    return {
+        **{key: row[key] for key in ("id", "name", "english", "why", "why_english")},
+        "trails": numbers,
+        "districts": list(dict.fromkeys(of.trails[number]["行政區"] for number in numbers)),
+        "start": asdict(start),
+        "via": via,
+        "end": asdict(finish),
+        "metres": round(route.length),
+        "up": round(up),
+        "down": round(down),
+        "minutes": minutes,
+        **{key: row[key] for key in ("closed", "note", "note_english")},
+        "notices": row["notices"].split(),
+        "park": row["park"].split(),
+    }
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    fresh = "--fresh" in sys.argv[1:]
+    fresh, unattended = "--fresh" in sys.argv[1:], "--unattended" in sys.argv[1:]
     with TABLE.open(encoding="utf-8-sig", newline="") as file:  # -sig: Excel opens it as it should
         rows = list(csv.DictReader(file))
     listed = csv.DictReader(io.StringIO(download(TRAILS, "trails.csv", fresh).read_text(encoding="cp950")))
     trails = {int(trail["序號"]): trail for trail in listed}
     buses = Buses(fresh)
-    terrain = Terrain(download(TERRAIN, "terrain.zip", fresh))
     map_path = download(MAP, "taiwan.osm.pbf", fresh)
     map_made, found, _ = mapped(map_path, ())
     stations = {station.name: station for station in found}
-    bad = dangers(map_path)
 
     hikes: list[dict[str, Any]] = []
+    left_out: list[tuple[str, str]] = []  # the hike's id, and why
     with planner(fresh) as url:
+        of = Sources(trails, stations, buses, Terrain(TERRAIN), dangers(map_path), url)
         for row in rows:
-            name, numbers = row["name"], [int(number) for number in row["trails"].split()]
-            if missing := set(numbers) - trails.keys():
-                raise SystemExit(f"{name}: the city has no trail {missing}")
-            via = points(row["via"])
-            start = end(row["start"], True, via[0][2:], stations, buses)
-            finish = end(row["end"], False, via[-1][2:], stations, buses)
-            route = way(url, name, [start.at, *(at[2:] for at in via), finish.at])
-            against = {bad[step] for step in route.steps if step in bad}
-            if against - {ROPE} or (against and not row["note"]):
-                raise SystemExit(f"{name}: the map calls a part of it {', '.join(sorted(against))}")
-            up, down = terrain.climb(route.line)
-            hikes.append(
-                {
-                    **{key: row[key] for key in ("id", "name", "english", "why", "why_english")},
-                    "trails": numbers,
-                    "districts": list(dict.fromkeys(trails[number]["行政區"] for number in numbers)),
-                    "start": asdict(start),
-                    "via": via,
-                    "end": asdict(finish),
-                    "metres": round(route.length),
-                    "up": round(up),
-                    "down": round(down),
-                    "minutes": time(route.length, up, down),
-                    **{key: row[key] for key in ("closed", "note", "note_english")},
-                    "notices": row["notices"].split(),
-                    "park": row["park"].split(),
-                }
-            )
-            rides = [f"{'/'.join(zh for zh, _ in e.lines)} every {e.every} min" for e in (start, finish) if e.lines]
-            print(
-                f"{name}: {route.length / 1000:.1f} km, up {up:.0f} m, down {down:.0f} m, {hikes[-1]['minutes']} min"
-                f"{'; ' if rides else ''}{', '.join(rides)}{'; it has ' + ROPE if against else ''}"
-            )
+            try:
+                hikes.append(measure(row, of))
+            except SystemExit as wrong:
+                print(f"{row['name']}: {wrong}")
+                if not unattended:
+                    raise SystemExit(1) from None
+                left_out.append((row["id"], f"{wrong}"))
 
     write(
         OUTPUT,
@@ -379,6 +402,7 @@ def main() -> None:
             "sources": sources(map_made[:10], (CACHE / "trails.csv").stat().st_mtime),
             "of": len(trails),
             "hikes": hikes,
+            "left_out": left_out,
         },
     )
     used = {number for hike in hikes for number in hike["trails"]}
@@ -408,7 +432,7 @@ def sources(map_made: str, downloaded: float) -> list[dict[str, str]]:
             "english": "Ministry of the Interior",
             "url": "https://data.gov.tw/dataset/178729",
             "licence": licence,
-            "date": then,
+            "date": TERRAIN_FROM,
         },
         {
             "name": "© OpenStreetMap contributors",

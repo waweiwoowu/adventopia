@@ -397,7 +397,7 @@ class Proof:
         data = json.loads(files("adventopia").joinpath("places.json").read_text(encoding="utf-8"))
         self.stations: dict[str, Any] = {station["name"]: station for station in data["stations"]}
         self.places = {place["id"]: place for place in data["places"]}
-        self.closed = {name for _, name in data["closed"]}
+        self.closed, self.of = {name for _, name in data["closed"]}, data["of"]
         hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
         self.hikes = {hike["name"]: hike for hike in hikes}
         self.shut = {hike["name"] for hike in hikes if hike["closed"] > f"{self.today()}"}  # tomorrow too
@@ -738,7 +738,7 @@ class Proof:
         excluded = self.exclude()
         self.exclude_everything(CARO)
         asked = telegram.calls["sendMessage"] - sent
-        for person, words in ((ANNA, "🎲 大台北 155 個"), (BEN, "🎲 Greater Taipei has 155")):
+        for person, words in ((ANNA, f"🎲 大台北 {self.of} 個"), (BEN, f"🎲 Greater Taipei has {self.of}")):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
             assert [button["callback_data"] for button in help["buttons"].values()] == ["d", "h"], help["buttons"]

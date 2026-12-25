@@ -24,6 +24,7 @@ packages = ["src/adventopia"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."] # for places/
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
 
 [tool.ruff]

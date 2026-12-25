@@ -1,6 +1,6 @@
 """Writes src/adventopia/places.json: the stations worth a trip, and the places within 15 minutes on foot.
 
-    uv run --no-sync python places/build.py [--fresh]
+    uv run --no-sync python places/build.py [--fresh] [--unattended]
 
 It takes
 - the official sights from the Tourism Administration's database (data.gov.tw 7777);
@@ -14,16 +14,21 @@ isn't in the file yet is listed and left out. So is one that its source marks as
 so: rate it as if it were open. Fill in point ("latitude longitude") only where the source's own is wrong.
 
 It needs Docker. What it downloads and makes stays in .cache (1.7 GB); --fresh gets it all again, which takes two or
-three minutes. If a step fails, places.json stays as it was. places/hikes.py makes the hikes, on the same map."""
+three minutes. If a step fails, places.json stays as it was. places/hikes.py makes the hikes, on the same map.
+
+With --unattended, as .github/workflows/data.yml runs it every month, it also adds a sight that isn't in review.csv yet
+to it, with 0 stars. So a person can rate it there, and the next run doesn't take it for new."""
 
 import csv
 import json
 import math
+import os
 import re
 import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -31,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +51,11 @@ REVIEW = ROOT / "places" / "review.csv"
 OUTPUT = ROOT / "src" / "adventopia" / "places.json"
 
 TOURISM = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
+WAITS = (10, 60, 180)  # seconds before each new try, if a download fails
 MAP = "https://download.geofabrik.de/asia/taiwan-latest.osm.pbf"
 OSRM = "ghcr.io/project-osrm/osrm-backend:v26.11.0-debian"
-LIMITS = ["--cpus", "8", "--cpu-shares", "256", "--memory", "8g"]  # whatever else runs on this PC goes first
+# Whatever else runs on this PC goes first. GitHub's has fewer processors, and Docker refuses more than there are.
+LIMITS = ["--cpus", f"{min(8, os.cpu_count() or 1)}", "--cpu-shares", "256", "--memory", "8g"]
 
 CITIES = ("臺北市", "新北市")
 SOUTH, WEST, NORTH, EAST = 24.90, 121.30, 25.25, 121.70  # all their stations, and none of another city's metro but
@@ -116,9 +124,18 @@ def download(url: str, name: str, fresh: bool) -> Path:
         # Python refuses it for that, unlike browsers.
         checks = ssl.create_default_context()
         checks.verify_flags &= ~ssl.VERIFY_X509_STRICT
-        with urllib.request.urlopen(request, timeout=60, context=checks) as answer, part.open("wb") as file:
-            while chunk := answer.read(1 << 20):
-                file.write(chunk)
+        for wait in (*WAITS, None):
+            try:
+                with urllib.request.urlopen(request, timeout=60, context=checks) as answer, part.open("wb") as file:
+                    while chunk := answer.read(1 << 20):
+                        file.write(chunk)
+                break
+            except (OSError, HTTPException) as problem:
+                refused = isinstance(problem, urllib.error.HTTPError) and problem.code < 500
+                if wait is None or refused:
+                    raise
+                print(f"  {problem}: once more in {wait} seconds")
+                time.sleep(wait)
         part.replace(path)
     return path
 
@@ -293,6 +310,13 @@ def read_review() -> dict[str, Review]:
     return review
 
 
+def add_to_review(new: list[tuple[str, str, str]]) -> None:
+    """Sights that nobody has rated: the id, the name and a note of each."""
+    with REVIEW.open("a", encoding="utf-8", newline="") as file:
+        rows = csv.writer(file, lineterminator="\n")
+        rows.writerows([id, 0, "", name, "", "", note] for id, name, note in new)
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     fresh = "--fresh" in sys.argv[1:]
@@ -375,8 +399,15 @@ def main() -> None:
     print(f"In review.csv, but gone from the sources or too far: {', '.join(gone) or 'none'}")
     unrated = [id for id in reached if id not in review and id not in closed]
     print(f"Not in review.csv yet, so left out: {len(unrated) or 'none'}")
+    where = {id: f"{by_id[id].town}, {reached[id][0]} minutes from {reached[id][1]}" for id in unrated}
+    rated = {row.name: id for id, row in review.items() if row.stars}
+    for id in unrated:  # one source often lists what the other has already
+        if other := rated.get(by_id[id].name):
+            where[id] += f"; probably the same as {other}, which is rated"
     for id in unrated:
-        print(f"  {id}  {by_id[id].name}  {by_id[id].town}  {reached[id][0]} minutes from {reached[id][1]}")
+        print(f"  {id}  {by_id[id].name}  {where[id]}")
+    if "--unattended" in sys.argv[1:]:
+        add_to_review([(id, by_id[id].name, f"new on {date.today()}, not rated yet: {where[id]}") for id in unrated])
 
 
 def write(output: Path, data: dict[str, Any]) -> None:
