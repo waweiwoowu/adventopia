@@ -24,6 +24,8 @@ closed or hard to find. The same goes for a rope or a climb on a hike without a 
 .github/workflows/data.yml runs it every month, it leaves that hike out instead, and says why in hikes.json. The hike
 comes back by itself once nothing is wrong with it.
 
+places/maps.py then draws a picture of each hike that changed.
+
 It needs Docker. What it downloads stays in .cache; --fresh gets it all again. The terrain model is in the repo, since
 its site refuses GitHub's computers."""
 
@@ -46,6 +48,7 @@ from typing import Any
 import osmium
 from osmium.filter import KeyFilter
 
+from places import maps
 from places.build import CACHE, MAP, ROOT, Point, Station, ask, download, mapped, metres, planner, write
 
 TABLE = ROOT / "places" / "hikes.csv"
@@ -333,8 +336,8 @@ class Sources:
     planner: str  # its address
 
 
-def measure(row: dict[str, str], of: Sources) -> dict[str, Any]:
-    """The hike in a row of the table. Stops with what is wrong with it, if anything is."""
+def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Point]]:
+    """The hike in a row of the table, and its line on the map. Stops with what is wrong with it, if anything is."""
     numbers = [int(number) for number in row["trails"].split()]
     if missing := set(numbers) - of.trails.keys():
         raise SystemExit(f"the city has no trail {', '.join(map(str, sorted(missing)))}")
@@ -352,7 +355,7 @@ def measure(row: dict[str, str], of: Sources) -> dict[str, Any]:
         f"{row['name']}: {route.length / 1000:.1f} km, up {up:.0f} m, down {down:.0f} m, {minutes} min"
         f"{'; ' if rides else ''}{', '.join(rides)}{'; it has ' + ROPE if against else ''}"
     )
-    return {
+    hike = {
         **{key: row[key] for key in ("id", "name", "english", "why", "why_english")},
         "trails": numbers,
         "districts": list(dict.fromkeys(of.trails[number]["行政區"] for number in numbers)),
@@ -367,6 +370,7 @@ def measure(row: dict[str, str], of: Sources) -> dict[str, Any]:
         "notices": row["notices"].split(),
         "park": row["park"].split(),
     }
+    return hike, route.line
 
 
 def main() -> None:
@@ -378,21 +382,23 @@ def main() -> None:
     trails = {int(trail["序號"]): trail for trail in listed}
     buses = Buses(fresh)
     map_path = download(MAP, "taiwan.osm.pbf", fresh)
-    map_made, found, _ = mapped(map_path, ())
-    stations = {station.name: station for station in found}
+    map_made, metro, _ = mapped(map_path, ())
+    stations = {station.name: station for station in metro}
 
-    hikes: list[dict[str, Any]] = []
+    found: list[tuple[dict[str, Any], list[Point]]] = []
     left_out: list[tuple[str, str]] = []  # the hike's id, and why
     with planner(fresh) as url:
         of = Sources(trails, stations, buses, Terrain(TERRAIN), dangers(map_path), url)
         for row in rows:
             try:
-                hikes.append(measure(row, of))
+                found.append(measure(row, of))
             except SystemExit as wrong:
                 print(f"{row['name']}: {wrong}")
                 if not unattended:
                     raise SystemExit(1) from None
                 left_out.append((row["id"], f"{wrong}"))
+    maps.renew(found, {row["id"] for row in rows}, map_path, of.terrain)
+    hikes = [hike for hike, _ in found]
 
     write(
         OUTPUT,

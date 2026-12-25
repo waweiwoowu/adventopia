@@ -1,4 +1,5 @@
-"""hikes.json, the one in the repo: what the build promises, and that it was built after the table's last change."""
+"""hikes.json and the pictures, those in the repo: what the build promises, and that they were built after the table's
+last change."""
 
 import csv
 import json
@@ -7,11 +8,15 @@ from datetime import date
 from importlib.resources import files
 from pathlib import Path
 
+from PIL import Image
+
 from adventopia.hikes import End, load
 from adventopia.places import LINES, line_of
+from places import maps
 
 HIKES = load()
-LEFT_OUT = dict(json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["left_out"])
+DATA = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))
+LEFT_OUT = dict(DATA["left_out"])
 with (Path(__file__).parents[1] / "places" / "hikes.csv").open(encoding="utf-8-sig", newline="") as file:
     TABLE = {row["id"]: row for row in csv.DictReader(file)}
 
@@ -73,6 +78,17 @@ def test_each_name_is_in_english_too() -> None:
 def test_no_name_is_there_twice() -> None:
     for names in ([hike.name for hike in HIKES.hikes.values()], [hike.english for hike in HIKES.hikes.values()]):
         assert len(set(names)) == len(names)
+
+
+def test_each_has_its_own_picture_which_shows_the_way_as_it_is_now() -> None:
+    pictures = {path.stem: path for path in maps.MAPS.iterdir()}
+    assert HIKES.hikes.keys() <= pictures.keys() <= TABLE.keys(), "run places/hikes.py again"
+    for hike in DATA["hikes"]:
+        assert maps.drawn_for(pictures[hike["id"]]) == maps.purpose(hike), f"{hike['name']}: run places/hikes.py again"
+    for id, hike in HIKES.hikes.items():
+        assert hike.picture == pictures[id].read_bytes() and len(hike.picture) < 600_000, id
+        with Image.open(pictures[id]) as picture:
+            assert picture.format == "JPEG" and max(picture.size) == 1280 and min(picture.size) >= 1000, id
 
 
 def test_the_long_closures() -> None:

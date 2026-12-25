@@ -248,6 +248,14 @@ def test_each_hike_fits_in_a_message_and_never_says_that_it_is_open() -> None:
                 assert not stop.name or f"query={stop.at[0]}%2C{stop.at[1]}" in text, stop.name
 
 
+def test_only_a_long_text_goes_after_the_map() -> None:
+    assert texts.fits_under_a_picture('<a href="https://example.com">' + "&lt;" * 1024 + "</a>")
+    assert not texts.fits_under_a_picture("山" * 1025) and not texts.fits_under_a_picture("⛰" + "🚇" * 512)
+    for hike in HIKES.hikes.values():  # on an ordinary day, each hike's text is with its map
+        found = outing_of(replace(hike, closed=None))
+        assert all(texts.fits_under_a_picture(texts.hike(found, language)) for language in ("zh", "en")), hike.name
+
+
 def outing_of(hike: Hike) -> Outing:
     found = draw.hike([hike], [], MONDAY.replace(hour=5), News(forecast(), (), (), ()))
     assert found is not None

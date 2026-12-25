@@ -1,5 +1,5 @@
-"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes in all weathers, what isn't for a chat,
-strangers, restarts, and no data sources.
+"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, what
+isn't for a chat, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
@@ -22,6 +22,7 @@ import uuid
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
+from email import message_from_bytes
 from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -37,6 +38,7 @@ HIKES, HIKES_REMEMBERED = 750, 10
 ANNA, BEN, CARO = 1001, 1002, 1003  # on the list, each in a private chat with the bot
 GROUP, OTHER_GROUP = -1001234567890, -2002  # and two groups, everyone in them
 ALLOWED = (ANNA, BEN, CARO, GROUP, OTHER_GROUP)
+NO_PICTURES = OTHER_GROUP  # it forbids them
 STRANGER, STRANGE_GROUP = 6666, -7777
 TELEGRAMS = {ANNA: "zh-hant", BEN: "en", CARO: None, STRANGER: "zh-hant"}  # the language of each one's Telegram
 
@@ -143,10 +145,11 @@ class Telegram:
         self.sent: dict[int, dict[str, Any]] = {}
         self.old = 0
         self.calls: Counter[str] = Counter()
+        self.pictures: dict[int, bytes] = {}  # those without a text, by chat, until the text comes in the next message
         self.answered: dict[str, str] = {}  # taps, and what the bot said to each
         self.commands: dict[str, list[str]] = {}
 
-    def answer(self, method: str, given: dict[str, str]) -> Any:
+    def answer(self, method: str, given: dict[str, str], picture: bytes) -> Any:
         with self.changed:
             self.calls[method] += 1
             self.changed.notify_all()
@@ -169,14 +172,29 @@ class Telegram:
                 assert len(given.get("text", "")) <= 200
                 self.answered[given["callback_query_id"]] = given.get("text", "")
                 return True
-            if method in ("sendMessage", "editMessageText", "editMessageReplyMarkup"):
-                number = len(self.sent) + 1 if method == "sendMessage" else int(given["message_id"])
+            if method == "sendPhoto":
+                chat = int(given["chat_id"])
+                if chat == NO_PICTURES:
+                    raise Refused("not enough rights to send photos to the chat")
+                assert picture.startswith(b"\xff\xd8") and len(picture) < 10 * 2**20, "not a JPEG that Telegram takes"
+                if "caption" not in given:
+                    assert "reply_markup" not in given and chat not in self.pictures
+                    self.pictures[chat] = picture
+                    return {"message_id": 10**7, "date": 1_798_000_000, "chat": chat_of(chat)}
+            if method in ("sendMessage", "sendPhoto", "editMessageText", "editMessageReplyMarkup"):
+                number = len(self.sent) + 1 if method.startswith("send") else int(given["message_id"])
                 if method == "editMessageReplyMarkup":
                     message = {**self.sent[number], "buttons": buttons_of(given)}
+                elif method == "sendPhoto":
+                    message = {**as_telegram_takes_it(given, "caption", 1024), "picture": picture, "apart": False}
                 else:
-                    message = as_telegram_takes_it(given)
+                    message = as_telegram_takes_it(given, "text", 4096)
+                    if method == "sendMessage" and (before := self.pictures.pop(message["chat"], None)):
+                        message |= {"picture": before, "apart": True}
                 if message == self.sent.get(number):
-                    raise NotModified
+                    raise Refused(
+                        "message is not modified: specified new message content and reply markup are exactly the same"
+                    )
                 self.sent[number] = message
                 self.changed.notify_all()
                 chat = int(given["chat_id"])
@@ -208,19 +226,17 @@ class Telegram:
                 raise AssertionError(f"waited {seconds:.0f} s for {what}")
 
 
-class NotModified(Exception):
-    """Telegram refuses an edit that changes nothing."""
-
-    def __str__(self) -> str:
-        return "message is not modified: specified new message content and reply markup are exactly the same"
+class Refused(Exception):
+    """What Telegram also says when nothing is wrong: to an edit that changes nothing, or a picture in a group that
+    forbids them."""
 
 
-def as_telegram_takes_it(given: dict[str, str]) -> dict[str, Any]:
+def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[str, Any]:
     """A message as people see it, if Telegram would accept it."""
-    text = given["text"]
+    text = given[where]
     bare = re.sub(r'</?(?:b|i|a)(?: href="[^"]*")?>', "", text)
     assert given["parse_mode"] == "HTML" and "<" not in bare and ">" not in bare, f"not Telegram's HTML: {text}"
-    assert 0 < len(html.unescape(bare)) <= 4096
+    assert 0 < len(html.unescape(bare)) <= most, f"{len(html.unescape(bare))} characters: {text}"
     return {
         "chat": int(given["chat_id"]),
         "html": text,
@@ -256,7 +272,7 @@ FINE, STORM, TYPHOON, DOWN = "fine", "storm", "typhoon", "down"
 NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
 OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
 PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, whose words for a hike are others
-PARKS_OLD_NOTICE = "坪頂古圳步道 <修繕>"
+PARKS_OLD_NOTICE = "坪頂古圳步道 <修繕>" + "，部分路段請改道" * 20  # too long to go under a picture in English
 PARKS_OTHERS = "竹子湖的故事館閉館"  # a museum: the hike of that name comes up, without the notice
 PARK_PAGE = "https://www.ymsnp.gov.tw/ch/titlelist/news"
 
@@ -323,6 +339,22 @@ class Outdoors:
         return {"cwaopendata": {"Dataset": dataset}}
 
 
+def form(kind: str, body: bytes) -> tuple[dict[str, str], bytes]:
+    """What the bot sends: the fields, and the picture if there is one."""
+    if not kind.startswith("multipart/"):
+        return dict(parse_qsl(body.decode())), b""
+    fields: dict[str, str] = {}
+    picture = b""
+    for part in message_from_bytes(f"Content-Type: {kind}\r\n\r\n".encode() + body).walk():
+        content = part.get_payload(decode=True)
+        if isinstance(content, bytes):  # not the whole, which has only parts
+            if part.get_filename():
+                picture = content
+            else:
+                fields[str(part.get_param("name", header="content-disposition"))] = content.decode()
+    return fields, picture
+
+
 def serve(telegram: Telegram, outdoors: Outdoors) -> None:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -336,14 +368,15 @@ def serve(telegram: Telegram, outdoors: Outdoors) -> None:
             self.wfile.write(body)
 
         def do_POST(self) -> None:
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             _, bot, method = self.path.split("/")
             assert bot == f"bot{TOKEN}"
             try:
-                status, answer = 200, {"ok": True, "result": telegram.answer(method, dict(parse_qsl(body)))}
+                given, picture = form(self.headers.get("Content-Type", ""), body)
+                status, answer = 200, {"ok": True, "result": telegram.answer(method, given, picture)}
             except Exception as wrong:
                 status, answer = 400, {"ok": False, "error_code": 400, "description": f"Bad Request: {wrong}"}
-                if not isinstance(wrong, NotModified):
+                if not isinstance(wrong, Refused):
                     print(f"WRONG, {method}: {wrong}", flush=True)
             found = json.dumps(answer).encode()
             self.send_response(status)
@@ -418,6 +451,7 @@ class Proof:
         self.seen_places: Counter[str] = Counter()
         self.seen_hikes: Counter[str] = Counter()
         self.days: Counter[int] = Counter()  # how far ahead the hikes were
+        self.maps: Counter[str] = Counter()  # where the hikes' pictures were
 
     @staticmethod
     def today() -> date:
@@ -511,6 +545,14 @@ class Proof:
             assert ("日落" in clocks or "sunset" in clocks) and done <= limit - 30, clocks
             assert ahead == 1 or start >= now.hour * 60 + now.minute + 58, (clocks, now)  # an hour, when it was drawn
         self.days[ahead] += 1
+
+        if message["chat"] == NO_PICTURES:
+            assert "picture" not in message, f"a picture in {NO_PICTURES}"
+            self.maps["none"] += 1
+        else:
+            drawn = files("adventopia").joinpath("maps", f"{hike['id']}.jpg").read_bytes()
+            assert message["picture"] == drawn, f"not the map of {name}"
+            self.maps["before the text" if message["apart"] else "with the text"] += 1
 
         pins = [f"query={latitude}%2C{longitude}" for stop, _, latitude, longitude in hike["via"] if stop]
         assert all(pin in message["html"] for pin in pins), message["html"]
@@ -734,10 +776,10 @@ class Proof:
         assert park & self.seen_hikes.keys() == park - self.named_by_the_park, "not each open one in the park came up"
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
-        sent = telegram.calls["sendMessage"]
+        sent = len(telegram.sent)
         excluded = self.exclude()
         self.exclude_everything(CARO)
-        asked = telegram.calls["sendMessage"] - sent
+        asked = len(telegram.sent) - sent
         for person, words in ((ANNA, f"🎲 大台北 {self.of} 個"), (BEN, f"🎲 Greater Taipei has {self.of}")):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
@@ -772,7 +814,10 @@ class Proof:
 
         draws, places = sum(self.seen_stations.values()), len(self.seen_places)
         assert draws == DRAWS and sum(self.days.values()) == HIKES, (draws, self.days)
-        assert telegram.calls["sendMessage"] == DRAWS + HIKES + asked + 8, telegram.calls
+        assert len(telegram.sent) == DRAWS + HIKES + asked + 8, telegram.calls
+        assert not telegram.pictures, "a picture whose text never came"
+        assert telegram.calls["sendPhoto"] == HIKES == sum(self.maps.values()), (telegram.calls, self.maps)
+        assert self.maps["none"] == HIKES // len(ALLOWED), self.maps
         open_ = self.hikes.keys() - self.shut - self.named
         assert self.seen_hikes.keys() == open_, f"never drawn: {open_ - self.seen_hikes.keys()}"
         report("1,000 stations", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED}")
@@ -786,6 +831,11 @@ class Proof:
         report(
             f"{HIKES} hikes",
             f"none repeated one of its chat's last {HIKES_REMEMBERED}; all {len(open_)} open ones came up",
+        )
+        report(
+            "Maps",
+            f"{self.maps['with the text']} hikes with their own in the message, {self.maps['before the text']} with it "
+            f"just before a long text, and {self.maps['none']} without, in the group that forbids pictures",
         )
         report("In fine weather", f"{fine.get(0, 0)} for today and {fine.get(1, 0)} for tomorrow, all down before dark")
         report("In storms", "thunder today and tomorrow noon: each hike is for tomorrow, and down by noon")
