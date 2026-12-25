@@ -99,7 +99,8 @@ def main() -> None:
         print("## Hikes\n", *ways, "", sep="\n")
     if sights:
         print("## New sights that nobody has rated\n", *sights, "", sep="\n")
-        print("They aren't shown. To show one, give it stars in `places/review.csv` and run `places/build.py`.\n")
+        print("They aren't shown. If that's right, there is nothing to do but merge. To show one, give it stars in")
+        print("`places/review.csv` and run `places/build.py`.\n")
 
 
 if __name__ == "__main__":

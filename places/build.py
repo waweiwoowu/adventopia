@@ -400,6 +400,10 @@ def main() -> None:
     unrated = [id for id in reached if id not in review and id not in closed]
     print(f"Not in review.csv yet, so left out: {len(unrated) or 'none'}")
     where = {id: f"{by_id[id].town}, {reached[id][0]} minutes from {reached[id][1]}" for id in unrated}
+    rated = {row.name: id for id, row in review.items() if row.stars}
+    for id in unrated:  # one source often lists what the other has already
+        if other := rated.get(by_id[id].name):
+            where[id] += f"; probably the same as {other}, which is rated"
     for id in unrated:
         print(f"  {id}  {by_id[id].name}  {where[id]}")
     if "--unattended" in sys.argv[1:]:
