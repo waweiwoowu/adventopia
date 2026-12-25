@@ -1,9 +1,10 @@
 """What the bot says, in both languages, and the links to maps and notices."""
 
 import math
+import re
 from collections.abc import Sequence
 from datetime import date
-from html import escape
+from html import escape, unescape
 from urllib.parse import urlencode
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
@@ -168,6 +169,7 @@ FORECAST = "https://www.cwa.gov.tw/V8/{}/W/County/County.html?CID=63"  # Taipei'
 CITY = "https://www.geo.gov.taipei/"
 CITY_NOTICES = f"{CITY}News.aspx?n=AFC545DE0EBF76A8&sms=78D644F2755ACCAA"
 PARK_SITE = "https://www.ymsnp.gov.tw/ch"
+UNDER_A_PICTURE = 1024
 
 
 def language(code: str | None) -> str:
@@ -240,6 +242,12 @@ def hike(outing: Outing, language: str) -> str:
     title = f"⛰️ <b>{_named(hike, language)}</b>"
     parts = [[title, _safe(hike.why if chinese else hike.why_english)], when, how, open_]
     return "\n\n".join("\n".join(part) for part in parts)
+
+
+def fits_under_a_picture(text: str) -> bool:
+    """Telegram takes 1,024 characters there, without the tags, and 4,096 in a message without a picture. An emoji may
+    count as two."""
+    return len(unescape(re.sub(r"<[^>]+>", "", text)).encode("utf-16-le")) // 2 <= UNDER_A_PICTURE
 
 
 def about(places: Places, hikes: Hikes, language: str) -> str:

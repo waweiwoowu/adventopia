@@ -192,12 +192,11 @@ class Bot:
                 why = "no_forecast"
             else:  # is it the weather, or what they excluded?
                 why = "no_hike" if draw.hike(self.hikes.hikes.values(), (), now, news) is None else "only_excluded"
-            buttons = [[_button(says["retry"], "h"), _button(says["first"], "d")]]
-            await message.reply_text(says[why], reply_markup=InlineKeyboardMarkup(buttons))
+            instead = [[_button(says["retry"], "h"), _button(says["first"], "d")]]
+            await message.reply_text(says[why], reply_markup=InlineKeyboardMarkup(instead))
             return
-        await message.reply_text(
-            texts.hike(outing, language), reply_markup=self._hike_buttons(chat, outing.hike, language)
-        )
+        buttons = self._hike_buttons(chat, outing.hike, language)
+        await _with_the_map(message, outing.hike, texts.hike(outing, language), buttons)
         self.store.drew_hike(chat, outing.hike.id)
 
     def _hike_buttons(self, chat: int, hike: Hike, language: str) -> InlineKeyboardMarkup:
@@ -265,6 +264,19 @@ def _tapped(update: Update) -> tuple[CallbackQuery, list[str]]:
     """The tap, and the parts of what its button carries."""
     assert update.callback_query is not None and update.callback_query.data is not None  # its handler's pattern
     return update.callback_query, update.callback_query.data.split(":")
+
+
+async def _with_the_map(message: Message, hike: Hike, text: str, buttons: InlineKeyboardMarkup) -> None:
+    """The hike under its picture, or after it if the text is too long for that. Where Telegram takes no picture, such
+    as in a group that forbids them, only the text."""
+    fits = texts.fits_under_a_picture(text)
+    try:
+        await message.reply_photo(hike.picture, caption=text if fits else None, reply_markup=buttons if fits else None)
+    except BadRequest as error:
+        log.warning("No map in chat %s: %s", message.chat.id, error)
+        fits = False
+    if not fits:
+        await message.reply_text(text, reply_markup=buttons)
 
 
 async def _edit(message: Message, text: str | None, buttons: InlineKeyboardMarkup) -> None:

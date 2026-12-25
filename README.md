@@ -22,7 +22,9 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 [ 🍜 附近吃什麼 ]  [ 🚫 不適合我們 ]
 ```
 
-`/hike` gives a hike on Taipei's hills, with when to go and how to get there:
+`/hike` gives a hike on Taipei's hills, with a map of the way, when to go and how to get there:
+
+![A map of the hike over Battleship Rock: the way in red, with its stops in order, on paths and contour lines](src/adventopia/maps/junjianyan.jpg)
 
 ```
 ⛰️ 忠義山
@@ -46,6 +48,8 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 - **Only stations worth a trip:** about 90 of the 155, each with two good places or a great one.
 - **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
   runs all day, every day.
+- **A map in the message:** the way, its stops in order, the other paths, and a line for every 20 metres up. It's a
+  picture, so your phone still has it on a hill without signal, once you have opened it.
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
   thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
   can't read the forecast, it draws none.
@@ -119,11 +123,16 @@ writes `src/adventopia/places.json`, and lists the sights that nobody has rated 
 The second measures the hikes in `places/hikes.csv` on the same map: how far, how steep, how long, and how often the
 buses come. It writes `src/adventopia/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
 no longer makes the ride. With `--fresh` it downloads the trails and the buses again too. The top of
-[`places/hikes.py`](places/hikes.py) explains the columns.
+[`places/hikes.py`](places/hikes.py) explains the columns. Last, [`places/maps.py`](places/maps.py) draws the pictures
+in `src/adventopia/maps/` of the hikes that changed.
 
 ## Data and licences
 
 The code is under the [MIT licence](LICENSE).
+
+The pictures of the hikes, in `src/adventopia/maps/`, are made from OpenStreetMap and the Interior Ministry's terrain
+model, and say so. Their letters are Google's and Adobe's
+[Noto Sans TC](https://github.com/notofonts/noto-cjk), under the SIL Open Font License.
 
 The places and the hikes, which are the `.csv` files in `places/` and the `.json` files in `src/adventopia/`, are
 under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are made from:

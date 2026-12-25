@@ -1,4 +1,4 @@
-"""The hikes to draw from: hikes.json, which places/hikes.py writes."""
+"""The hikes to draw from: hikes.json, which places/hikes.py writes, and a picture of each, by places/maps.py."""
 
 import json
 from dataclasses import dataclass
@@ -57,6 +57,11 @@ class Hike:
     @property
     def time(self) -> timedelta:
         return timedelta(minutes=self.minutes)
+
+    @property
+    def picture(self) -> bytes:
+        """The way on a map, a JPEG."""
+        return files(__package__).joinpath("maps", f"{self.id}.jpg").read_bytes()
 
 
 @dataclass(frozen=True)

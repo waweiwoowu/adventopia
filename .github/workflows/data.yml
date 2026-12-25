@@ -53,7 +53,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "data/$today"
-          git commit -am "Fresh data of $today"
+          git add places src # with a picture that is new
+          git commit -m "Fresh data of $today"
           git push --force origin "data/$today"
           # GitHub holds the checks of a pull request that a workflow opens until someone approves them. So this
           # starts them, and ci.yml puts the result on the commit, where the pull request shows it.
