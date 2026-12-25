@@ -11,6 +11,7 @@ A Telegram bot in Docker that draws a station:
 - **One tap** shows the station, its line and one to three places within 15 minutes on foot, with Google Maps links.
   🌙 marks night markets.
 - **Buttons:** 再抽一站, 換別的景點, and 附近吃什麼, which opens Google Maps there.
+- **不適合我們:** the chat never gets that station, place or hike again, until someone there undoes it.
 - **Only stations worth a trip:** 89 of 155 have two good places, or a great one.
 - **繁體中文 or English,** each person's setting; at first, their Telegram's. The Chinese name always shows.
 - **For you and friends you let in,** in private chats and your group.
@@ -44,7 +45,7 @@ A Telegram bot in Docker that draws a station:
 - Send you up a hill in heavy rain, or too late to be down before dark.
 - Show a place as open when nobody checked. It says so.
 - Write first, or answer strangers.
-- Keep where you are. It remembers only a chat's ideas and a person's language.
+- Keep where you are. It remembers only a chat's ideas, what isn't for it, and a person's language.
 - Cost money: it stops at Google's free amount.
 - Put a key or a friend's id in the repo.
 

@@ -1,5 +1,5 @@
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -19,8 +19,53 @@ ROCKY = {hike.id for hike in HIKES.values() if hike.note}
 
 def test_a_draw_is_never_one_of_the_recent_stations() -> None:
     recent = list(STATIONS)[: draw.REMEMBERED]
-    drawn = {draw.station(STATIONS.values(), recent).key for _ in range(2000)}
-    assert drawn == STATIONS.keys() - set(recent)
+    assert stations(recent) == STATIONS.keys() - set(recent)
+
+
+def stations(
+    recent: Sequence[str] = (), never: Collection[str] = (), without: Collection[str] = (), times: int = 2000
+) -> set[str]:
+    """The keys of what may come up."""
+    drawn = [draw.station(STATIONS.values(), recent, never, without) for _ in range(times)]
+    return {station.key for station in drawn if station}
+
+
+def test_what_a_chat_excludes_does_not_come_up() -> None:
+    never = list(STATIONS)[10:20]
+    assert stations(never=never) == STATIONS.keys() - set(never)
+    great = {place.id for station in STATIONS.values() for place, _ in station.walks if place.stars == 3}
+    left = stations(without=great)
+    assert left and left < STATIONS.keys()
+    for station in STATIONS.values():  # two good places are left, or it isn't worth a trip any more
+        good = sum(place.id not in great for place, _ in station.walks)
+        assert (station.key in left) == (good >= 2) == draw.worth_a_trip(station, great), station.name
+
+
+def test_every_station_is_worth_a_trip_by_the_same_rule_as_in_the_build() -> None:
+    assert all(draw.worth_a_trip(station) for station in STATIONS.values())
+
+
+def test_when_only_recent_stations_are_left_the_oldest_comes_and_then_none() -> None:
+    first, second, *others = STATIONS
+    assert stations([first, second], others, times=50) == {second}
+    assert stations([first], others, times=50) == {second}
+    assert draw.station(STATIONS.values(), [first], list(STATIONS)) is None
+
+
+def test_the_pages_leave_out_what_the_chat_excludes_and_the_others_stay() -> None:
+    for station in STATIONS.values():
+        for seed in range(5):
+            for number in range(draw.pages(station)):
+                before = draw.page(station, seed, number)
+                for gone, _ in before:
+                    after = draw.page(station, seed, number, {gone.id})
+                    earlier = [walk for n in range(number) for walk in draw.page(station, seed, n)]
+                    assert earlier == [walk for n in range(number) for walk in draw.page(station, seed, n, {gone.id})]
+                    if number < draw.pages(station, {gone.id}):
+                        assert gone not in [place for place, _ in after]
+                        assert len(after) == draw.SHOWN or number == draw.pages(station, {gone.id}) - 1
+        everything = {place.id for place, _ in station.walks}
+        assert draw.page(station, 1, 0, everything) == [] and draw.pages(station, everything) == 0
 
 
 def test_the_pages_have_each_place_once() -> None:

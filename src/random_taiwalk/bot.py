@@ -7,7 +7,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Message, Update, User
+from telegram import (
+    BotCommand,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Message,
+    Update,
+    User,
+)
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -22,10 +31,10 @@ from telegram.ext import (
 from telegram.request import HTTPXRequest
 
 from random_taiwalk import draw, texts
-from random_taiwalk.hikes import Hikes
+from random_taiwalk.hikes import Hike, Hikes
 from random_taiwalk.outside import Outside
-from random_taiwalk.places import Places, Station
-from random_taiwalk.store import Store
+from random_taiwalk.places import Place, Places, Station
+from random_taiwalk.store import HIKE, PLACE, STATION, Store
 from random_taiwalk.texts import CHINESE, ENGLISH, SAYS
 from random_taiwalk.when import TAIPEI
 
@@ -80,6 +89,9 @@ class Bot:
         app.add_handler(CallbackQueryHandler(self._draw, pattern=r"^d$"))
         app.add_handler(CallbackQueryHandler(self._hike, pattern=r"^h$"))
         app.add_handler(CallbackQueryHandler(self._others, pattern=r"^o:\w+:\d+:\d+$"))
+        app.add_handler(CallbackQueryHandler(self._which, pattern=r"^n:\w+:\d+:\d+$"))
+        app.add_handler(CallbackQueryHandler(self._not_here, pattern=r"^[xu]:(s:\w+:\d+:\d+|p:\w+:\d+:\d+:\w+)$"))
+        app.add_handler(CallbackQueryHandler(self._not_that_hike, pattern=r"^[xu]:h:\w+$"))
         app.add_error_handler(_log)
         return app
 
@@ -95,40 +107,106 @@ class Bot:
 
     async def _draw(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
-        station = draw.station(self.places.stations.values(), self.store.recent(message.chat.id))
-        text, buttons = self._shows(station, random.randrange(10**6), 0, language)
+        chat = message.chat.id
+        never, without = self.store.excluded(chat, STATION), self.store.excluded(chat, PLACE)
+        station = draw.station(self.places.stations.values(), self.store.recent(chat), never, without)
+        if station is None:
+            first = [[_button(SAYS[language]["first_hike"], "h")]]
+            await message.reply_text(SAYS[language]["only_excluded"], reply_markup=InlineKeyboardMarkup(first))
+            return
+        text, buttons = self._shows(chat, station, random.randrange(10**6), 0, language)
         await message.reply_text(text, reply_markup=buttons)
-        self.store.drew(message.chat.id, station.key)
+        self.store.drew(chat, station.key)
 
     async def _others(self, update: Update, context: Context) -> None:
         """The station's next places, in the same message."""
         message, language = await self._asked(update)
-        assert update.callback_query is not None and update.callback_query.data is not None  # its handler's pattern
-        _, key, seed, number = update.callback_query.data.split(":")
+        _, key, seed, number = _tapped(update)[1]
         if (station := self.places.stations.get(key)) is None:
             return  # an old message, and the station is no longer worth a trip
-        text, buttons = self._shows(station, int(seed), int(number), language)
-        try:
-            await message.edit_text(text, reply_markup=buttons)
-        except BadRequest as error:
-            if "not modified" not in str(error):  # it was tapped twice
-                raise
+        await _edit(message, *self._shows(message.chat.id, station, int(seed), int(number), language))
+
+    async def _which(self, update: Update, context: Context) -> None:
+        """What isn't for them: the station, or one of the places in the message? It also lists what they excluded here
+        before, to take it back."""
+        message, language = await self._asked(update)
+        _, key, seed, number = _tapped(update)[1]
+        if (station := self.places.stations.get(key)) is None:
+            return
+        says, chat, here = SAYS[language], message.chat.id, f"{key}:{seed}:{number}"
+        without = self.store.excluded(chat, PLACE)
+        shown = [place for place, _ in draw.page(station, int(seed), int(number), without)]
+        gone = [place for place, _ in station.walks if place.id in without]
+        if key in self.store.excluded(chat, STATION):  # on another message
+            rows = [_button(says["include"].format(texts.name(station, language)), f"u:{STATION}:{here}")]
+        else:
+            rows = [_button(says["exclude_station"].format(texts.name(station, language)), f"x:{STATION}:{here}")]
+        rows += [_button(says["exclude"].format(texts.name(p, language)), f"x:{PLACE}:{here}:{p.id}") for p in shown]
+        rows += [_button(says["include"].format(texts.name(p, language)), f"u:{PLACE}:{here}:{p.id}") for p in gone]
+        rows.append(_button(says["return"], f"o:{here}"))
+        text, _ = self._shows(chat, station, int(seed), int(number), language)
+        await _edit(message, text, InlineKeyboardMarkup([[button] for button in rows]))
+
+    async def _not_here(self, update: Update, context: Context) -> None:
+        """The chat excludes a station or a place, or takes that back. The message then shows what is left."""
+        message, language = self._heard(update)
+        query, (sign, kind, key, seed, number, *rest) = _tapped(update)
+        station = self.places.stations.get(key)
+        place = next((p for p, _ in station.walks if [p.id] == rest), None) if station is not None else None
+        if station is None or (kind == PLACE and place is None):
+            await query.answer()  # an old message, and it's no longer among the places
+            return
+        chat = message.chat.id
+        before = draw.worth_a_trip(station, self.store.excluded(chat, PLACE))
+        said = self._decides(chat, sign, kind, place or station, language)
+        if before and not draw.worth_a_trip(station, self.store.excluded(chat, PLACE)):
+            said += SAYS[language]["excluded_too"]
+        await query.answer(said)
+        gone = place if sign == "x" else None
+        await _edit(message, *self._shows(chat, station, int(seed), int(number), language, gone))
+
+    async def _not_that_hike(self, update: Update, context: Context) -> None:
+        """The same for a hike. Only the buttons change: the rest of the message was true when it was drawn."""
+        message, language = self._heard(update)
+        query, (sign, _, id) = _tapped(update)
+        if (hike := self.hikes.hikes.get(id)) is None:
+            await query.answer()
+            return
+        await query.answer(self._decides(message.chat.id, sign, HIKE, hike, language))
+        await _edit(message, None, self._hike_buttons(message.chat.id, hike, language))
+
+    def _decides(self, chat: int, sign: str, kind: str, idea: Station | Place | Hike, language: str) -> str:
+        """Remembers it, and gives the words that whoever tapped sees for a moment."""
+        (self.store.exclude if sign == "x" else self.store.include)(
+            chat, kind, idea.key if isinstance(idea, Station) else idea.id
+        )
+        return SAYS[language]["excluded" if sign == "x" else "included"].format(texts.name(idea, language))
 
     async def _hike(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
         says, chat, news = SAYS[language], message.chat.id, await self.outside.news()
-        hikes, recent = self.hikes.hikes.values(), self.store.recent_hikes(chat)
-        if (outing := draw.hike(hikes, recent, datetime.now(TAIPEI), news)) is None:
-            unknown = news.forecast is None or news.alerts is None
+        never, recent, now = self.store.excluded(chat, HIKE), self.store.recent_hikes(chat), datetime.now(TAIPEI)
+        hikes = [hike for hike in self.hikes.hikes.values() if hike.id not in never]
+        if (outing := draw.hike(hikes, recent, now, news)) is None:
+            if news.forecast is None or news.alerts is None:
+                why = "no_forecast"
+            else:  # is it the weather, or what they excluded?
+                why = "no_hike" if draw.hike(self.hikes.hikes.values(), (), now, news) is None else "only_excluded"
             buttons = [[_button(says["retry"], "h"), _button(says["first"], "d")]]
-            text = says["no_forecast" if unknown else "no_hike"]
-            await message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons))
+            await message.reply_text(says[why], reply_markup=InlineKeyboardMarkup(buttons))
             return
-        route = InlineKeyboardButton(says["route"], url=texts.route(outing.hike))
-        there = InlineKeyboardButton(says["there"], url=texts.way_there(outing.hike))
-        buttons = [[_button(says["again_hike"], "h"), route], [there]]
-        await message.reply_text(texts.hike(outing, language), reply_markup=InlineKeyboardMarkup(buttons))
+        await message.reply_text(
+            texts.hike(outing, language), reply_markup=self._hike_buttons(chat, outing.hike, language)
+        )
         self.store.drew_hike(chat, outing.hike.id)
+
+    def _hike_buttons(self, chat: int, hike: Hike, language: str) -> InlineKeyboardMarkup:
+        says = SAYS[language]
+        route = InlineKeyboardButton(says["route"], url=texts.route(hike))
+        there = InlineKeyboardButton(says["there"], url=texts.way_there(hike))
+        never = hike.id in self.store.excluded(chat, HIKE)
+        not_us = _button(says["undo" if never else "not_us"], f"{'u' if never else 'x'}:{HIKE}:{hike.id}")
+        return InlineKeyboardMarkup([[_button(says["again_hike"], "h"), route], [there, not_us]])
 
     async def _switch(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
@@ -143,22 +221,37 @@ class Bot:
         await message.reply_text(text, reply_markup=InlineKeyboardMarkup([first]))
 
     async def _asked(self, update: Update) -> tuple[Message, str]:
-        """The message to answer, and the language of whoever wrote or tapped."""
+        """The message to answer, and the language of whoever wrote or tapped. A tap needs an answer of its own, or the
+        button keeps waiting."""
         if update.callback_query is not None:
             await update.callback_query.answer()
+        return self._heard(update)
+
+    def _heard(self, update: Update) -> tuple[Message, str]:
         message, person = update.effective_message, _person(update)
         assert message is not None  # only commands and the bot's own buttons come here
         return message, self.store.language(person.id) or texts.language(person.language_code)
 
-    def _shows(self, station: Station, seed: int, number: int, language: str) -> tuple[str, InlineKeyboardMarkup]:
-        """A page of the station's places, and its buttons, which hold all that the next tap needs."""
-        says = SAYS[language]
+    def _shows(
+        self, chat: int, station: Station, seed: int, number: int, language: str, gone: Place | None = None
+    ) -> tuple[str, InlineKeyboardMarkup]:
+        """A page of the station's places, and its buttons, which hold all that the next tap needs. A place that is just
+        gone has a button to get it back."""
+        says, without, here = SAYS[language], self.store.excluded(chat, PLACE), f"{station.key}:{seed}"
         row = [_button(says["again"], "d")]
-        if (pages := draw.pages(station)) > 1:
-            row.append(_button(says["others"], f"o:{station.key}:{seed}:{(number + 1) % pages}"))
+        if (pages := draw.pages(station, without)) > 1:
+            row.append(_button(says["others"], f"o:{here}:{(number + 1) % pages}"))
         eat = InlineKeyboardButton(says["food"], url=texts.food(station, language))
-        text = texts.station(station, draw.page(station, seed, number), language)
-        return text, InlineKeyboardMarkup([row, [eat]])
+        if station.key in self.store.excluded(chat, STATION):
+            not_us = _button(says["undo"], f"u:{STATION}:{here}:{number}")
+        else:
+            not_us = _button(says["not_us"], f"n:{here}:{number}")
+        rows = [row, [eat, not_us]]
+        if gone is not None:
+            back = says["include"].format(texts.name(gone, language))
+            rows.append([_button(back, f"u:{PLACE}:{here}:{number}:{gone.id}")])
+        text = texts.station(station, draw.page(station, seed, number, without), language)
+        return text, InlineKeyboardMarkup(rows)
 
     async def _close(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
         await self.outside.close()
@@ -166,6 +259,24 @@ class Bot:
 
 def _button(text: str, data: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text, callback_data=data)
+
+
+def _tapped(update: Update) -> tuple[CallbackQuery, list[str]]:
+    """The tap, and the parts of what its button carries."""
+    assert update.callback_query is not None and update.callback_query.data is not None  # its handler's pattern
+    return update.callback_query, update.callback_query.data.split(":")
+
+
+async def _edit(message: Message, text: str | None, buttons: InlineKeyboardMarkup) -> None:
+    """Without a text, only the buttons."""
+    try:
+        if text is None:
+            await message.edit_reply_markup(buttons)
+        else:
+            await message.edit_text(text, reply_markup=buttons)
+    except BadRequest as error:
+        if "not modified" not in str(error):  # it was tapped twice
+            raise
 
 
 def _person(update: Update) -> User:

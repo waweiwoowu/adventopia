@@ -15,7 +15,7 @@ A Telegram bot for when you want to go out and don't know where.
 營業時間沒有查，出發前請看 Google 地圖。
 
 [ 🎲 再抽一站 ]  [ 🔄 換別的景點 ]
-[         🍜 附近吃什麼         ]
+[ 🍜 附近吃什麼 ]  [ 🚫 不適合我們 ]
 ```
 
 `/hike` gives a hike on Taipei's hills, with when to go and how to get there:
@@ -36,7 +36,7 @@ A Telegram bot for when you want to go out and don't know where.
 📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
 
 [ 🎲 再抽一座山 ]  [ 🗺 看路線 ]
-[          🚇 怎麼去          ]
+[ 🚇 怎麼去 ]  [ 🚫 不適合我們 ]
 ```
 
 - **Only stations worth a trip:** 89 of the 155, each with two good places or a great one.
@@ -46,9 +46,11 @@ A Telegram bot for when you want to go out and don't know where.
   thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
   can't read the forecast, it draws none.
 - **No repeats:** a chat doesn't get any of its last 20 stations again, nor any of its last 10 hikes.
+- **Not for us:** tap 🚫, and the chat never gets that station, place or hike again. A station also stays away once what
+  is left there isn't worth a trip. In a group one tap counts for everyone, and ↩️ undoes it.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes and each person's language, and nothing else.
+  stations and hikes, what isn't for it, and each person's language, and nothing else.
 - **Honest:** nobody checked the opening hours, or whether a trail is open, and every draw says so. It leaves out the
   hikes that the city's notices named in the last two weeks.
 
@@ -80,8 +82,8 @@ uv run --no-sync python scripts/prove.py
 
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office
 and the city's notices, which writes and taps as people would. It checks 1,000 stations, 750 hikes in fine weather and
-storms, a typhoon, no forecast, three restarts, and that strangers get no answer, in about 20 seconds. The first run
-takes longer, since it downloads what the image is made of.
+storms, a typhoon, no forecast, what a chat excluded, three restarts, and that strangers get no answer, in about 20
+seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
