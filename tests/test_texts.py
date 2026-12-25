@@ -279,7 +279,9 @@ def test_the_help_credits_each_source_once(language: str) -> None:
     assert {"https://data.gov.tw/dataset/7777", "https://opendata.cwa.gov.tw", "https://www.ymsnp.gov.tw/ch"} < set(
         links
     )
-    assert all(number in help for number in ("155", "89", "154", "61", "26", "20", "10"))
+    places, trails = load(), {number for hike in HIKES.hikes.values() for number in hike.trails}
+    for number in (places.of, len(places.stations), HIKES.of, len(trails), len(HIKES.hikes), 20, 10):
+        assert re.search(rf"\b{number}\b", help), number
 
 
 # ---- The settings ----

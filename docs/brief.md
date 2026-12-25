@@ -12,7 +12,7 @@ A Telegram bot in Docker that draws a station:
   🌙 marks night markets.
 - **Buttons:** 再抽一站, 換別的景點, and 附近吃什麼, which opens Google Maps there.
 - **不適合我們:** the chat never gets that station, place or hike again, until someone there undoes it.
-- **Only stations worth a trip:** 89 of 155 have two good places, or a great one.
+- **Only stations worth a trip:** about 90 of 155 have two good places, or a great one.
 - **繁體中文 or English,** each person's setting; at first, their Telegram's. The Chinese name always shows.
 - **For you and friends you let in,** in private chats and your group.
 

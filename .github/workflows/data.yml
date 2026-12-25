@@ -1,0 +1,60 @@
+# On the first of every month, it makes the places and the hikes again from the newest data. If that changes something
+# for whoever uses the bot, it opens a pull request that says what. It needs no secret, but the repo's settings must
+# let it: Settings > Actions > General > Allow GitHub Actions to create and approve pull requests.
+name: Fresh data
+
+on:
+  schedule:
+    - cron: "23 9 1 * *" # not on the hour, when GitHub is busiest
+      timezone: Asia/Taipei
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: data
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # the branch
+      pull-requests: write
+      actions: write # to start the checks
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      # Someone may have rated new sights in the last one, so it isn't replaced.
+      - id: last
+        name: Is the last one still open?
+        run: |
+          open=$(gh pr list --json url,headRefName --jq '.[] | select(.headRefName | startswith("data/")) | .url')
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          if [ -n "$open" ]; then echo "::notice::Nothing done: merge or close $open first, and run this again"; fi
+      - if: ${{ !steps.last.outputs.open }}
+        uses: astral-sh/setup-uv@v10.4.2 # it has no floating major tag
+        with:
+          version: "0.14.0" # the Dockerfile's uv
+      - if: ${{ !steps.last.outputs.open }}
+        run: uv sync --locked
+      - if: ${{ !steps.last.outputs.open }}
+        run: uv run --no-sync python places/build.py --unattended
+      - if: ${{ !steps.last.outputs.open }}
+        run: uv run --no-sync python -m places.hikes --unattended
+      - if: ${{ !steps.last.outputs.open }}
+        name: A pull request, if it changes something
+        run: |
+          uv run --no-sync python -m places.changes > "$RUNNER_TEMP/changes.md"
+          if [ ! -s "$RUNNER_TEMP/changes.md" ]; then echo "::notice::Nothing changed but dates and metres"; exit; fi
+          cat "$RUNNER_TEMP/changes.md" >> "$GITHUB_STEP_SUMMARY"
+          today=$(TZ=Asia/Taipei date +%F)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "data/$today"
+          git commit -am "Fresh data of $today"
+          git push --force origin "data/$today"
+          # GitHub starts no checks by itself for a pull request that a workflow opens.
+          gh workflow run ci.yml --ref "data/$today"
+          gh pr create --title "Fresh data of $today" --body-file "$RUNNER_TEMP/changes.md" --head "data/$today"

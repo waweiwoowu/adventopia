@@ -1,20 +1,24 @@
 """hikes.json, the one in the repo: what the build promises, and that it was built after the table's last change."""
 
 import csv
+import json
 import re
 from datetime import date
+from importlib.resources import files
 from pathlib import Path
 
 from adventopia.hikes import End, load
 from adventopia.places import LINES, line_of
 
 HIKES = load()
+LEFT_OUT = dict(json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["left_out"])
 with (Path(__file__).parents[1] / "places" / "hikes.csv").open(encoding="utf-8-sig", newline="") as file:
     TABLE = {row["id"]: row for row in csv.DictReader(file)}
 
 
 def test_it_says_what_the_table_says() -> None:
-    assert list(HIKES.hikes) == list(TABLE), "run places/hikes.py again"
+    assert LEFT_OUT.keys() < TABLE.keys() and all(LEFT_OUT.values())
+    assert list(HIKES.hikes) == [id for id in TABLE if id not in LEFT_OUT], "run places/hikes.py again"
 
     def ride(end: End, start: bool) -> str:
         if not end.lines:
@@ -41,7 +45,7 @@ def test_it_says_what_the_table_says() -> None:
 
 
 def test_each_hike_is_a_few_hours_and_not_a_mountain() -> None:
-    assert HIKES.of == 154 and len(HIKES.hikes) >= 25
+    assert HIKES.of >= 150 and len(HIKES.hikes) >= 20
     for hike in HIKES.hikes.values():
         assert 60 <= hike.minutes <= 240 and hike.minutes % 10 == 0, hike.name
         assert 2000 <= hike.metres <= 8000 and hike.up <= 500 and hike.down <= 700, hike.name
