@@ -18,7 +18,7 @@ from telegram import (
     User,
 )
 from telegram.constants import ParseMode
-from telegram.error import BadRequest
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import (
     Application,
     ApplicationHandlerStop,
@@ -39,6 +39,8 @@ from adventopia.texts import CHINESE, ENGLISH, SAYS
 from adventopia.when import TAIPEI
 
 log = logging.getLogger(__name__)
+
+PATIENCE = 30  # seconds for Telegram to answer after it got a picture: it can take more than the library's 5
 
 type Context = ContextTypes.DEFAULT_TYPE
 
@@ -196,8 +198,38 @@ class Bot:
             await message.reply_text(says[why], reply_markup=InlineKeyboardMarkup(instead))
             return
         buttons = self._hike_buttons(chat, outing.hike, language)
-        await _with_the_map(message, outing.hike, texts.hike(outing, language), buttons)
-        self.store.drew_hike(chat, outing.hike.id)
+        self.store.drew_hike(chat, outing.hike.id)  # first, since it can arrive without an answer from Telegram
+        await self._send_hike(message, outing.hike, texts.hike(outing, language), buttons)
+
+    async def _send_hike(self, message: Message, hike: Hike, text: str, buttons: InlineKeyboardMarkup) -> None:
+        """The hike under its map, or after it if the text is too long for that. If the map doesn't get through, such as
+        in a group that forbids pictures, the text comes alone."""
+        under = texts.fits_under_a_picture(text)
+        try:
+            await self._send_map(message, hike.picture, text if under else None, buttons if under else None)
+        except NetworkError as error:  # what Telegram refuses is one too
+            log.warning("No map in chat %s: %r", message.chat.id, error)
+            under = False
+        if not under:
+            await message.reply_text(text, reply_markup=buttons)
+
+    async def _send_map(
+        self, message: Message, picture: bytes, text: str | None, buttons: InlineKeyboardMarkup | None
+    ) -> None:
+        """Telegram keeps what it gets, so each map goes there only once, and after that only its name."""
+
+        async def send(photo: bytes | str) -> Message:
+            return await message.reply_photo(photo, caption=text, reply_markup=buttons, read_timeout=PATIENCE)
+
+        if (file := self.store.file(picture)) is not None:
+            try:
+                await send(file)
+                return
+            except BadRequest as error:
+                if "file" not in str(error):  # it doesn't know the name any more, or the bot is another one now
+                    raise
+        sent = await send(picture)
+        self.store.sent(picture, sent.photo[-1].file_id)
 
     def _hike_buttons(self, chat: int, hike: Hike, language: str) -> InlineKeyboardMarkup:
         says = SAYS[language]
@@ -264,19 +296,6 @@ def _tapped(update: Update) -> tuple[CallbackQuery, list[str]]:
     """The tap, and the parts of what its button carries."""
     assert update.callback_query is not None and update.callback_query.data is not None  # its handler's pattern
     return update.callback_query, update.callback_query.data.split(":")
-
-
-async def _with_the_map(message: Message, hike: Hike, text: str, buttons: InlineKeyboardMarkup) -> None:
-    """The hike under its picture, or after it if the text is too long for that. Where Telegram takes no picture, such
-    as in a group that forbids them, only the text."""
-    fits = texts.fits_under_a_picture(text)
-    try:
-        await message.reply_photo(hike.picture, caption=text if fits else None, reply_markup=buttons if fits else None)
-    except BadRequest as error:
-        log.warning("No map in chat %s: %s", message.chat.id, error)
-        fits = False
-    if not fits:
-        await message.reply_text(text, reply_markup=buttons)
 
 
 async def _edit(message: Message, text: str | None, buttons: InlineKeyboardMarkup) -> None:
