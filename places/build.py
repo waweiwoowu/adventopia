@@ -28,6 +28,7 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -35,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,7 @@ REVIEW = ROOT / "places" / "review.csv"
 OUTPUT = ROOT / "src" / "adventopia" / "places.json"
 
 TOURISM = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
+WAITS = (10, 60, 180)  # seconds before each new try, if a download fails
 MAP = "https://download.geofabrik.de/asia/taiwan-latest.osm.pbf"
 OSRM = "ghcr.io/project-osrm/osrm-backend:v26.11.0-debian"
 # Whatever else runs on this PC goes first. GitHub's has fewer processors, and Docker refuses more than there are.
@@ -121,9 +124,18 @@ def download(url: str, name: str, fresh: bool) -> Path:
         # Python refuses it for that, unlike browsers.
         checks = ssl.create_default_context()
         checks.verify_flags &= ~ssl.VERIFY_X509_STRICT
-        with urllib.request.urlopen(request, timeout=60, context=checks) as answer, part.open("wb") as file:
-            while chunk := answer.read(1 << 20):
-                file.write(chunk)
+        for wait in (*WAITS, None):
+            try:
+                with urllib.request.urlopen(request, timeout=60, context=checks) as answer, part.open("wb") as file:
+                    while chunk := answer.read(1 << 20):
+                        file.write(chunk)
+                break
+            except (OSError, HTTPException) as problem:
+                refused = isinstance(problem, urllib.error.HTTPError) and problem.code < 500
+                if wait is None or refused:
+                    raise
+                print(f"  {problem}: once more in {wait} seconds")
+                time.sleep(wait)
         part.replace(path)
     return path
 
