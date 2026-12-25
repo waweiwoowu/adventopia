@@ -36,6 +36,22 @@ def test_a_draw_in_english_has_the_chinese_names_too() -> None:
     assert lines[3].endswith(">Shilin Night Market 士林夜市</a> · 5 min walk")
 
 
+def test_a_station_without_places_says_so() -> None:
+    lines = texts.station(JIANTAN, [], "zh").splitlines()
+    assert lines == ["🚇 <b>劍潭</b>", "🔴 淡水信義線 R15", "", "這站的景點你們都排除了。"]
+
+
+def test_both_languages_say_the_same_things_and_fit_where_telegram_shows_them() -> None:
+    chinese, english = texts.SAYS["zh"], texts.SAYS["en"]
+    assert chinese.keys() == english.keys()
+    stations = load().stations.values()
+    ideas: list[Station | Place | Hike] = [*stations, *HIKES.hikes.values()]
+    ideas += {place for station in stations for place, _ in station.walks}
+    for language, says in texts.SAYS.items():
+        longest = max(len(texts.name(idea, language)) for idea in ideas)
+        assert len(says["excluded"]) + len(says["excluded_too"]) + longest <= 200  # for whoever tapped
+
+
 def query(link: str) -> str:
     url = urlsplit(link)
     assert (url.netloc, url.path) == ("www.google.com", "/maps/search/")

@@ -2,7 +2,7 @@
 
 import math
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -21,27 +21,41 @@ FAR = 1  # stars that a place 15 minutes away loses: it often has a nearer stati
 LUCK = 1  # stars that chance adds at most
 
 
-def station(stations: Iterable[Station], recent: Sequence[str]) -> Station:
-    """Any station but the chat's recent ones."""
-    return random.choice([one for one in stations if one.key not in recent])
+def station(
+    stations: Iterable[Station], recent: Sequence[str], never: Collection[str] = (), without: Collection[str] = ()
+) -> Station | None:
+    """Any station but the chat's recent ones, those it `never` wants, and those not worth a trip `without` the places
+    it doesn't want. If only recent ones are left, the one from longest ago. None if there are none at all."""
+    left = [one for one in stations if one.key not in never and worth_a_trip(one, without)]
+    if new := [one for one in left if one.key not in recent]:
+        return random.choice(new)
+    return max(left, key=lambda one: recent.index(one.key), default=None)
 
 
-def pages(station: Station) -> int:
-    return math.ceil(len(station.walks) / SHOWN)
+def worth_a_trip(station: Station, without: Collection[str] = ()) -> bool:
+    """With one great place or two good ones, as places/build.py has it."""
+    return sum(place.stars - 1 for place, _ in station.walks if place.id not in without) >= 2
 
 
-def page(station: Station, seed: int, number: int) -> list[tuple[Place, int]]:
+def pages(station: Station, without: Collection[str] = ()) -> int:
+    return math.ceil(sum(place.id not in without for place, _ in station.walks) / SHOWN)
+
+
+def page(station: Station, seed: int, number: int, without: Collection[str] = ()) -> list[tuple[Place, int]]:
     """Some of the station's places, nearest first. The pages of one seed have each place once: the better and nearer
     ones mostly on the first, and on each page different kinds where there are. The same seed always gives the same
-    pages, so that a message's buttons still work after a restart."""
+    pages, so that a message's buttons still work after a restart. Empty if the chat wants none of the places."""
     luck = random.Random(seed)
 
     def appeal(walk: tuple[Place, int]) -> float:
         place, minutes = walk
         return place.stars - minutes / 15 * FAR + luck.random() * LUCK
 
-    left = sorted(station.walks, key=appeal, reverse=True)
-    for _ in range(number % pages(station) + 1):
+    # All of them get their luck, so that the others stay where they are when the chat excludes one.
+    left = [walk for walk in sorted(station.walks, key=appeal, reverse=True) if walk[0].id not in without]
+    if not left:
+        return []
+    for _ in range(number % pages(station, without) + 1):
         shown: list[tuple[Place, int]] = []
         while left and len(shown) < SHOWN:
             kinds = {place.kind for place, _ in shown}

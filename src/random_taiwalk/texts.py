@@ -19,13 +19,25 @@ SAYS = {
         "again": "🎲 再抽一站",
         "others": "🔄 換別的景點",
         "food": "🍜 附近吃什麼",
+        "not_us": "🚫 不適合我們",
+        "undo": "↩️ 已排除，復原",
+        "exclude": "🚫 {}",
+        "exclude_station": "🚫 整站：{}",
+        "include": "↩️ 復原：{}",
+        "return": "⬅️ 返回",
+        "excluded": "好，這個聊天室不會再抽到「{}」。",
+        "excluded_too": "這站也不會了：剩下的景點不值得專程跑一趟。",
+        "included": "好，「{}」會再出現。",
+        "none_left": "這站的景點你們都排除了。",
+        "only_excluded": "現在能抽的，都是你們說不適合的。到它們的訊息按 ↩️，就會再出現。",
         "first": "🎲 抽一站",
         "help": "🎲 大台北 {of} 個捷運與輕軌站，值得跑一趟的有 {worth} 個。我抽一站，附上走路 15 分鐘內的景點。"
         "🌙 是夜市。\n"
         "⛰️ 台北市 {trails} 條登山步道裡的 {used} 條，排成 {hikes} 條捷運或公車到得了的路線。我抽一條，"
-        "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n\n"
+        "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n"
+        "🚫 按「不適合我們」，那一站、那個景點或那座山，這個聊天室就不會再抽到。按 ↩️ 復原。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/lang switch to English\n\n"
-        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山，還有你選的語言。",
+        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、你們說不適合的，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
         "draw": "抽一個捷運站",
@@ -77,14 +89,26 @@ SAYS = {
         "again": "🎲 Another station",
         "others": "🔄 Other places",
         "food": "🍜 Food nearby",
+        "not_us": "🚫 Not for us",
+        "undo": "↩️ Excluded: undo",
+        "exclude": "🚫 {}",
+        "exclude_station": "🚫 The station: {}",
+        "include": "↩️ Undo: {}",
+        "return": "⬅️ Back",
+        "excluded": "OK, this chat won't get {} again.",
+        "excluded_too": " Nor this station: what's left there isn't worth a trip.",
+        "included": "OK, {} can come up again.",
+        "none_left": "None of this station's places are for you.",
+        "only_excluded": "All that would do now is what you said isn't for you. Tap ↩️ on its message to get it back.",
         "first": "🎲 Draw a station",
         "help": "🎲 Greater Taipei has {of} metro and light rail stations, and {worth} are worth a trip. I draw one, "
         "with places within 15 minutes on foot. 🌙 is a night market.\n"
         "⛰️ {used} of Taipei's {trails} trails make {hikes} hikes that you reach by metro or bus. I draw one, keep it "
-        "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n\n"
+        "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
+        "🚫 Tap “Not for us”, and this chat never gets that station, place or hike again. ↩️ undoes it.\n\n"
         "/draw a station\n/hike a hike\n/lang 換成中文\n\n"
-        "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, and the "
-        "language you chose.",
+        "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, what "
+        "isn't for it, and the language you chose.",
         "sources": "Data: ",
         "language": "OK, English from now on.",
         "draw": "Draw a metro station",
@@ -161,6 +185,8 @@ def station(station: Station, walks: list[tuple[Place, int]], language: str) -> 
         name = _link(on_the_map(place), _named(place, language))
         places.append(f"{moon}{name} · {says['minutes'].format(minutes)}")
     title = f"🚇 <b>{_named(station, language)}</b>"
+    if not places:
+        return "\n".join([title, *lines, "", says["none_left"]])
     return "\n".join([title, *lines, "", *places, "", f"<i>{says['unchecked']}</i>"])
 
 
@@ -233,6 +259,11 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
     ]
     credits += [_link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"), "OSRM"]
     return "\n".join([help, "", says["sources"] + ("、" if chinese else ", ").join(credits)])
+
+
+def name(thing: Station | Place | Hike, language: str) -> str:
+    """For a button, which has little room: the message has the other name."""
+    return thing.name if language == CHINESE else thing.english
 
 
 def _safe(text: str) -> str:

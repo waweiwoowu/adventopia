@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 from random_taiwalk.draw import HIKES_REMEMBERED, REMEMBERED
-from random_taiwalk.store import Store
+from random_taiwalk.store import HIKE, PLACE, STATION, Store
 
 
 def test_each_chat_has_its_own_last_stations(tmp_path: Path) -> None:
@@ -34,18 +34,35 @@ def test_a_database_from_before_the_hikes_still_works(tmp_path: Path) -> None:
     db.close()
     store = Store(tmp_path / "db")
     store.drew_hike(7, "maokong")
+    store.exclude(7, STATION, "BL01")
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
+    assert store.excluded(7, STATION) == {"BL01"}
+
+
+def test_what_a_chat_excludes_is_only_its_own_until_it_takes_it_back(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    for _ in range(2):  # two people tap at once
+        store.exclude(-100, PLACE, "Q1")
+    store.exclude(-100, PLACE, "Q2")
+    store.exclude(-100, STATION, "Q1")
+    assert store.excluded(-100, PLACE) == {"Q1", "Q2"} and store.excluded(-100, STATION) == {"Q1"}
+    assert store.excluded(-100, HIKE) == store.excluded(7, PLACE) == frozenset()
+    store.include(-100, PLACE, "Q1")
+    store.include(-100, PLACE, "Q1")
+    assert store.excluded(-100, PLACE) == {"Q2"} and store.excluded(-100, STATION) == {"Q1"}
 
 
 def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     store = Store(tmp_path / "db")
     store.drew(7, "BL01")
     store.drew_hike(7, "maokong")
+    store.exclude(7, HIKE, "hushan")
     store.speaks(7, "en")
     store.speaks(7, "zh")
     store.close()
     store = Store(tmp_path / "db")
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
+    assert store.excluded(7, HIKE) == {"hushan"}
     assert (store.language(7), store.language(8)) == ("zh", None)
 
 
@@ -57,4 +74,4 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
-    assert columns == {**ideas, "person": ["id", "language"]}
+    assert columns == {**ideas, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}
