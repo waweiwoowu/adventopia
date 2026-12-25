@@ -4,6 +4,8 @@
 name: Fresh data
 
 on:
+  push: # throwaway
+    branches: [try-data-red]
   schedule:
     - cron: "23 9 1 * *" # not on the hour, when GitHub is busiest
       timezone: Asia/Taipei
@@ -12,7 +14,7 @@ on:
 permissions:
   contents: read
 
-concurrency: data
+concurrency: data-red
 
 jobs:
   data:
@@ -49,7 +51,7 @@ jobs:
           uv run --no-sync python -m places.changes > "$RUNNER_TEMP/changes.md"
           if [ ! -s "$RUNNER_TEMP/changes.md" ]; then echo "::notice::Nothing changed but dates and metres"; exit; fi
           cat "$RUNNER_TEMP/changes.md" >> "$GITHUB_STEP_SUMMARY"
-          today=$(TZ=Asia/Taipei date +%F)
+          today=$(TZ=Asia/Taipei date +%F)-red
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "data/$today"
