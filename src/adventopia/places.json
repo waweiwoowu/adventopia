@@ -3,7 +3,7 @@
   "licence": "ODbL-1.0",
   "sources": [
     {"name": "交通部觀光署 觀光資訊資料庫", "english": "Tourism Administration, Taiwan", "url": "https://data.gov.tw/dataset/7777", "licence": "政府資料開放授權條款-第1版", "date": "2026-12-25"},
-    {"name": "© OpenStreetMap contributors", "english": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright", "licence": "ODbL-1.0", "date": "2026-12-23"}
+    {"name": "© OpenStreetMap contributors", "english": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright", "licence": "ODbL-1.0", "date": "2026-12-24"}
   ],
   "of": 155,
   "stations": [
