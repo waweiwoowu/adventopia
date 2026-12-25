@@ -1,8 +1,8 @@
 import sqlite3
 from pathlib import Path
 
-from random_taiwalk.draw import HIKES_REMEMBERED, REMEMBERED
-from random_taiwalk.store import HIKE, PLACE, STATION, Store
+from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
+from adventopia.store import HIKE, PLACE, STATION, Store
 
 
 def test_each_chat_has_its_own_last_stations(tmp_path: Path) -> None:

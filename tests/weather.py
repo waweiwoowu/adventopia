@@ -3,7 +3,7 @@
 from collections.abc import Collection
 from datetime import datetime, timedelta
 
-from random_taiwalk.when import TAIPEI, Forecast, Slot
+from adventopia.when import TAIPEI, Forecast, Slot
 
 DISTRICTS = ("中山區", "信義區", "內湖區", "北投區", "南港區", "士林區", "文山區")
 MONDAY = datetime(2026, 11, 2, 9, tzinfo=TAIPEI)  # a morning; the sun sets at 17:13

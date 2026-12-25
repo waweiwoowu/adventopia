@@ -6,10 +6,10 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from random_taiwalk.hikes import Hike
-from random_taiwalk.outside import News, Notice
-from random_taiwalk.places import Place, Station
-from random_taiwalk.when import TAIPEI, Alert, Window, window
+from adventopia.hikes import Hike
+from adventopia.outside import News, Notice
+from adventopia.places import Place, Station
+from adventopia.when import TAIPEI, Alert, Window, window
 
 REMEMBERED = 20  # a chat's last stations, which it doesn't get again
 HIKES_REMEMBERED = 10  # and its last hikes

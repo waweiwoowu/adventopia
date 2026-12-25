@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from random_taiwalk import outside
-from random_taiwalk.outside import News, Outside, read_forecast, read_notices, read_warnings
-from random_taiwalk.when import TAIPEI, Alert, Slot
+from adventopia import outside
+from adventopia.outside import News, Outside, read_forecast, read_notices, read_warnings
+from adventopia.when import TAIPEI, Alert, Slot
 
 NOW = datetime.now(TAIPEI).replace(minute=0, second=0, microsecond=0)
 

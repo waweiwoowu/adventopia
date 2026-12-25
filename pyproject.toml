@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "random-taiwalk"
+name = "adventopia"
 version = "0.1.0"
 description = "A Telegram bot that draws a random MRT station in Taipei and New Taipei, or a hike on Taipei's hills."
 readme = "README.md"
@@ -14,13 +14,13 @@ authors = [{ name = "waweiwoowu" }]
 dependencies = ["httpx>=0.28.1", "python-telegram-bot>=22.8"]
 
 [project.scripts]
-random-taiwalk = "random_taiwalk.__main__:main"
+adventopia = "adventopia.__main__:main"
 
 [dependency-groups]
 dev = ["mypy>=2.5", "osmium>=4.4", "pytest>=9.2", "ruff>=0.17"] # osmium reads the map, for places/
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/random_taiwalk"]
+packages = ["src/adventopia"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

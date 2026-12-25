@@ -1,4 +1,4 @@
-"""Writes src/random_taiwalk/places.json: the stations worth a trip, and the places within 15 minutes on foot.
+"""Writes src/adventopia/places.json: the stations worth a trip, and the places within 15 minutes on foot.
 
     uv run --no-sync python places/build.py [--fresh]
 
@@ -37,12 +37,12 @@ from typing import Any
 import osmium
 from osmium.filter import IdFilter, KeyFilter
 
-from random_taiwalk.places import KINDS, LINES, line_of
+from adventopia.places import KINDS, LINES, line_of
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".cache"
 REVIEW = ROOT / "places" / "review.csv"
-OUTPUT = ROOT / "src" / "random_taiwalk" / "places.json"
+OUTPUT = ROOT / "src" / "adventopia" / "places.json"
 
 TOURISM = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
 MAP = "https://download.geofabrik.de/asia/taiwan-latest.osm.pbf"
@@ -300,7 +300,7 @@ def main() -> None:
     tourism_made, sights = official(download(TOURISM, "tourism.zip", fresh))
     map_made, stations, more = mapped(download(MAP, "taiwan.osm.pbf", fresh), review)
     if new := sorted(code for station in stations for code in station.codes if line_of(code) not in LINES):
-        raise SystemExit(f"A new line, {', '.join(new)}: give it a name in src/random_taiwalk/places.py first")
+        raise SystemExit(f"A new line, {', '.join(new)}: give it a name in src/adventopia/places.py first")
 
     for sight in more:  # the map seldom says in which district something is: the nearest official sight's, then
         sight.town = min(sights, key=lambda other: metres(other.at, sight.at)).town

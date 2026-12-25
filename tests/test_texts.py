@@ -7,14 +7,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from random_taiwalk import draw, texts
-from random_taiwalk.__main__ import Discreet, allowed_chats
-from random_taiwalk.draw import Outing
-from random_taiwalk.hikes import Hike
-from random_taiwalk.hikes import load as load_hikes
-from random_taiwalk.outside import News, Notice
-from random_taiwalk.places import Place, Station, load
-from random_taiwalk.when import Alert
+from adventopia import draw, texts
+from adventopia.__main__ import Discreet, allowed_chats
+from adventopia.draw import Outing
+from adventopia.hikes import Hike
+from adventopia.hikes import load as load_hikes
+from adventopia.outside import News, Notice
+from adventopia.places import Place, Station, load
+from adventopia.when import Alert
 from tests.weather import MONDAY, forecast
 
 MARKET = Place("1", "士林夜市", "Shilin Night Market", "night market", 3, "臺北市士林區")

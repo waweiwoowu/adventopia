@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# One process, `random-taiwalk`: the Telegram bot. The places and hikes are inside the package, so it needs only
+# One process, `adventopia`: the Telegram bot. The places and hikes are inside the package, so it needs only
 # Telegram, and for a hike the public forecast and notices.
 #
 # The Python, pinned to the patch: the same commit builds the same runtime.
@@ -38,8 +38,8 @@ ENV DATA_DIR=/data
 
 # Healthy while Telegram answers: the bot asks it for news every ten seconds or so, and notes when it answered.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
-  CMD ["python", "-c", "import os, time; assert time.time() - os.stat('/tmp/random-taiwalk-alive').st_mtime < 60"]
+  CMD ["python", "-c", "import os, time; assert time.time() - os.stat('/tmp/adventopia-alive').st_mtime < 60"]
 
-LABEL org.opencontainers.image.title="random-taiwalk" org.opencontainers.image.licenses="MIT AND ODbL-1.0"
+LABEL org.opencontainers.image.title="adventopia" org.opencontainers.image.licenses="MIT AND ODbL-1.0"
 ENTRYPOINT ["tini", "--"]
-CMD ["random-taiwalk"]
+CMD ["adventopia"]

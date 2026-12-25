@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from random_taiwalk.places import KINDS, LINES, line_of, load
+from adventopia.places import KINDS, LINES, line_of, load
 
 PLACES = load()
 SHOWN = {place.id: place for station in PLACES.stations.values() for place, _ in station.walks}

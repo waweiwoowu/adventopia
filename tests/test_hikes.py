@@ -5,8 +5,8 @@ import re
 from datetime import date
 from pathlib import Path
 
-from random_taiwalk.hikes import End, load
-from random_taiwalk.places import LINES, line_of
+from adventopia.hikes import End, load
+from adventopia.places import LINES, line_of
 
 HIKES = load()
 with (Path(__file__).parents[1] / "places" / "hikes.csv").open(encoding="utf-8-sig", newline="") as file:

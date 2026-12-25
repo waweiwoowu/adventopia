@@ -1,6 +1,10 @@
-# Random Taiwalk 隨機台步
+# adventopia
 
-A Telegram bot for when you want to go out and don't know where.
+**A little utopia filled with adventures.**
+
+A Telegram bot for when you want to go out and don't know where: tap once, and chance decides.
+
+The name is *adventure* and *utopia*: a little world where any day off can become an adventure.
 
 `/draw` gives a metro station in Taipei or New Taipei, with one to three places within 15 minutes on foot:
 
@@ -95,12 +99,12 @@ uv run --no-sync python -m places.hikes
 ```
 
 This takes three or four minutes, and needs Docker. The first command downloads the newest data, measures the walks,
-writes `src/random_taiwalk/places.json`, and lists the sights that nobody has rated yet. Rate them in
+writes `src/adventopia/places.json`, and lists the sights that nobody has rated yet. Rate them in
 `places/review.csv`, which opens in Excel, and run it again without `--fresh`. The top of
 [`places/build.py`](places/build.py) explains the columns.
 
 The second measures the hikes in `places/hikes.csv` on the same map: how far, how steep, how long, and how often the
-buses come. It writes `src/random_taiwalk/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
+buses come. It writes `src/adventopia/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
 no longer makes the ride. With `--fresh` it downloads the trails, the buses and the terrain again too. The top of
 [`places/hikes.py`](places/hikes.py) explains the columns.
 
@@ -108,7 +112,7 @@ no longer makes the ride. With `--fresh` it downloads the trails, the buses and 
 
 The code is under the [MIT licence](LICENSE).
 
-The places and the hikes, which are the `.csv` files in `places/` and the `.json` files in `src/random_taiwalk/`, are
+The places and the hikes, which are the `.csv` files in `places/` and the `.json` files in `src/adventopia/`, are
 under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are made from:
 
 - **Stations, some of the sights, and the map for the walks and hikes:** ©

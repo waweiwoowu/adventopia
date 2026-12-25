@@ -5,7 +5,7 @@ them."""
 import sqlite3
 from pathlib import Path
 
-from random_taiwalk.draw import HIKES_REMEMBERED, REMEMBERED
+from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, station TEXT NOT NULL);

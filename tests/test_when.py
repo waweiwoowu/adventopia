@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from random_taiwalk.hikes import load
-from random_taiwalk.when import DARK, RAIN, STORM, TAIPEI, WARNING, WET, Alert, Window, sunset, window
+from adventopia.hikes import load
+from adventopia.when import DARK, RAIN, STORM, TAIPEI, WARNING, WET, Alert, Window, sunset, window
 from tests.weather import MONDAY, forecast
 
 HIKES = load().hikes
