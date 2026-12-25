@@ -1,7 +1,8 @@
 # Random Taiwalk 隨機台步
 
-A Telegram bot for when you want to go out and don't know where. It draws a metro station in Taipei or New Taipei, and
-shows one to three places within 15 minutes on foot.
+A Telegram bot for when you want to go out and don't know where.
+
+`/draw` gives a metro station in Taipei or New Taipei, with one to three places within 15 minutes on foot:
 
 ```
 🚇 龍山寺
@@ -17,12 +18,39 @@ shows one to three places within 15 minutes on foot.
 [         🍜 附近吃什麼         ]
 ```
 
+`/hike` gives a hike on Taipei's hills, with when to go and how to get there:
+
+```
+⛰️ 忠義山
+從行天宮上山，幾乎都在樹蔭下，山頂看觀音山和淡水河。
+
+📅 今天 12/25（五）
+🕘 最晚 14:40 起登，天黑前下山（日落 17:11）
+🌧 降雨機率 09–12 50% · 12–15 60% · 15–18 60%
+
+去：🔴 忠義 R24
+走：行天宮北投分宮 → 忠義山 → 楓丹白露登山口
+回：🔴 關渡 R25
+4.7 公里 · 爬升 210 公尺 · 約 2 小時，含休息
+
+📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
+
+[ 🎲 再抽一座山 ]  [ 🗺 看路線 ]
+[          🚇 怎麼去          ]
+```
+
 - **Only stations worth a trip:** 89 of the 155, each with two good places or a great one.
-- **No repeats:** a chat doesn't get any of its last 20 stations again.
+- **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
+  runs all day, every day.
+- **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
+  thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
+  can't read the forecast, it draws none.
+- **No repeats:** a chat doesn't get any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and each person's language, and nothing else.
-- **Honest:** nobody checked the opening hours, and every draw says so.
+  stations and hikes and each person's language, and nothing else.
+- **Honest:** nobody checked the opening hours, or whether a trail is open, and every draw says so. It leaves out the
+  hikes that the city's notices named in the last two weeks.
 
 ## Run your own
 
@@ -36,8 +64,9 @@ You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives y
 In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
 only if that was the last bot to write there.
 
-It needs nothing but Telegram: the places are in the image. It comes back by itself after a crash, and after a reboot
-once Docker runs. To update it, `git pull` and start it again as in step 2.
+Stations need nothing but Telegram, since the places are in the image. For a hike it also reads the weather office's
+forecast and the city's notices, which are public and need no key. It comes back by itself after a crash, and after a
+reboot once Docker runs. To update it, `git pull` and start it again as in step 2.
 
 To rehearse a change first, give a test bot's token to `.env.staging`, and start `docker-compose.staging.yml`. Its first
 lines have the commands.
@@ -49,35 +78,51 @@ uv sync
 uv run --no-sync python scripts/prove.py
 ```
 
-This builds the image and starts it on a network with no way out, next to a stand-in for Telegram that writes and taps
-as people would. It checks 1,000 draws, a restart halfway, and that strangers get no answer, in about 15 seconds. The
-first run takes longer, since it downloads what the image is made of.
+This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office
+and the city's notices, which writes and taps as people would. It checks 1,000 stations, 750 hikes in fine weather and
+storms, a typhoon, no forecast, three restarts, and that strangers get no answer, in about 20 seconds. The first run
+takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
-## Update the places
+## Update the places and the hikes
 
 ```
 uv run --no-sync python places/build.py --fresh
+uv run --no-sync python -m places.hikes
 ```
 
-This takes two or three minutes, and needs Docker. It downloads the newest data, measures the walks, writes
-`src/random_taiwalk/places.json`, and lists the sights that nobody has rated yet. Rate them in `places/review.csv`, which
-opens in Excel, and run it again without `--fresh`. The top of [`places/build.py`](places/build.py) explains the columns.
+This takes three or four minutes, and needs Docker. The first command downloads the newest data, measures the walks,
+writes `src/random_taiwalk/places.json`, and lists the sights that nobody has rated yet. Rate them in
+`places/review.csv`, which opens in Excel, and run it again without `--fresh`. The top of
+[`places/build.py`](places/build.py) explains the columns.
+
+The second measures the hikes in `places/hikes.csv` on the same map: how far, how steep, how long, and how often the
+buses come. It writes `src/random_taiwalk/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
+no longer makes the ride. With `--fresh` it downloads the trails, the buses and the terrain again too. The top of
+[`places/hikes.py`](places/hikes.py) explains the columns.
 
 ## Data and licences
 
 The code is under the [MIT licence](LICENSE).
 
-The places, which are `places/review.csv` and `src/random_taiwalk/places.json`, are under the
-[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are made from:
+The places and the hikes, which are the `.csv` files in `places/` and the `.json` files in `src/random_taiwalk/`, are
+under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are made from:
 
-- **Stations, some of the sights, and the map for the walks:** ©
+- **Stations, some of the sights, and the map for the walks and hikes:** ©
   [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License, from
   [Geofabrik](https://download.geofabrik.de/asia/taiwan.html)'s copy.
 - **Most of the sights:** 交通部觀光署 2026 [觀光資訊資料庫](https://data.gov.tw/dataset/7777).
-  此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
-  政府資料開放授權條款：https://data.gov.tw/license
+- **The city's trails:** 臺北市政府工務局大地工程處 2026 [臺北市列管登山步道](https://data.gov.tw/dataset/145689).
+- **The buses:** 臺北市公共運輸處 2026 [路線、站牌與班表](https://data.gov.tw/dataset/129028).
+- **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729).
 
-[OSRM](https://project-osrm.org) measured the walks. Which places are worth it, and their English names, are this
-project's own choice. It's a hobby, with no tie to the metro companies or the Tourism Administration.
+While it runs, the bot also reads the forecast and the warnings of the 中央氣象署
+([open data](https://opendata.cwa.gov.tw)), and the [notices](https://www.geo.gov.taipei/) of the 大地工程處. Of all these
+government sources: 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，
+得利用之。政府資料開放授權條款：https://data.gov.tw/license
+
+[OSRM](https://project-osrm.org) measured the walks and hikes, and the bot's links open them in
+[BRouter](https://brouter.de/brouter-web/). Which places are worth it, how the trails join into hikes, and the English
+names are this project's own choice. It's a hobby, with no tie to the metro companies, the city or the Tourism
+Administration.

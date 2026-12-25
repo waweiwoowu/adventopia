@@ -11,9 +11,20 @@ A Telegram bot in Docker that draws a station:
 - **One tap** shows the station, its line and one to three places within 15 minutes on foot, with Google Maps links.
   🌙 marks night markets.
 - **Buttons:** 再抽一站, 換別的景點, and 附近吃什麼, which opens Google Maps there.
-- **Only stations worth a trip:** 84 of 155 have two good places, or a great one.
+- **Only stations worth a trip:** 89 of 155 have two good places, or a great one.
 - **繁體中文 or English,** each person's setting; at first, their Telegram's. The Chinese name always shows.
 - **For you and friends you let in,** in private chats and your group.
+
+## Second piece
+
+`/hike` draws a 郊山 in Taipei, for the first of three days that will do:
+
+- **26 hikes,** made of 61 of the city's 154 trails (data.gov.tw 145689), from one metro station or bus stop to another.
+- **When:** the chance of rain, and the latest start to be down half an hour before sunset. No hike in thunder or under
+  a heavy rain warning, or if nobody knows.
+- **How:** the ride there and back, the points on the way, length, climb and time, and a map of the route.
+- **Whether it's open:** nobody checked. It says so, with a link to the city's notices, and doesn't draw a hike that
+  they named in the last two weeks.
 
 ## Done when
 
@@ -24,8 +35,6 @@ A Telegram bot in Docker that draws a station:
 
 ## Not now
 
-- **郊山, the second piece:** Taipei's 154 trails (data.gov.tw 145689), by MRT or bus, with rain, sunset and a link to
-  closures.
 - **半日遊, the third:** two or three ideas in loose order, without clock times. It names only what won't wait: closing
   time, sunset, the last bus. Hours and restaurants come from Google; you make that key then.
 - A vote in the group, typed wishes.
@@ -50,6 +59,6 @@ mislead: 87 m was a 33-minute walk.
 - Python, python-telegram-bot, SQLite, one container.
 - A script writes the places into the repo: sights from the national tourism database (data.gov.tw 7777); stations, and
   sights with a Wikidata entry, from OpenStreetMap. Each keeps its licence and credit. A route planner (OSRM) measures
-  the walks.
+  the walks. Another script does the same for the hikes.
 - I check the 289 places once: doubles, a cemetery, 172 missing English names.
 - Buses need no account (tcgbusfs.blob.core.windows.net).

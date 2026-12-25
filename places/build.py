@@ -14,7 +14,7 @@ isn't in the file yet is listed and left out. So is one that its source marks as
 so: rate it as if it were open. Fill in point ("latitude longitude") only where the source's own is wrong.
 
 It needs Docker. What it downloads and makes stays in .cache (1.7 GB); --fresh gets it all again, which takes two or
-three minutes. If a step fails, places.json stays as it was."""
+three minutes. If a step fails, places.json stays as it was. places/hikes.py makes the hikes, on the same map."""
 
 import csv
 import json
@@ -246,6 +246,20 @@ def planner(fresh: bool) -> Iterator[str]:
         docker("rm", "-f", container)
 
 
+def ask(question: str) -> Any:
+    """The planner's answer. It reads its files first, so the first question can take a while."""
+    for attempt in range(60):
+        try:
+            with urllib.request.urlopen(question, timeout=30) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError:
+            raise  # it is there, and refuses the question
+        except ConnectionError, urllib.error.URLError:
+            if attempt == 59:
+                raise
+            time.sleep(1)
+
+
 def walk(url: str, station: Station, sights: list[Sight]) -> None:
     """Fills in the station's walks: the minutes to each sight in time, from the nearest of its lines' parts."""
     near = [sight for sight in sights if min(metres(point, sight.at) for point in station.points) <= REACH]
@@ -253,17 +267,7 @@ def walk(url: str, station: Station, sights: list[Sight]) -> None:
         return
     points = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in [*station.points, *(sight.at for sight in near)])
     sources = ";".join(str(i) for i in range(len(station.points)))
-    question = f"{url}/table/v1/foot/{points}?sources={sources}"
-    request = urllib.request.Request(question)
-    for attempt in range(60):  # it reads its files first
-        try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
-                rows = json.load(answer)["durations"]
-            break
-        except ConnectionError, urllib.error.URLError:
-            if attempt == 59:
-                raise
-            time.sleep(1)
+    rows = ask(f"{url}/table/v1/foot/{points}?sources={sources}")["durations"]
     for i, sight in enumerate(near, len(station.points)):
         times = [row[i] for row in rows if row[i] is not None]
         if times and min(times) <= FARTHEST * 60:
@@ -321,6 +325,7 @@ def main() -> None:
     shown = sorted({id for station in worth for id in station.walks})
 
     write(
+        OUTPUT,
         {
             "made": f"{date.today()}",
             "licence": "ODbL-1.0",
@@ -362,7 +367,7 @@ def main() -> None:
                 for id in shown
             ],
             "closed": sorted(closed.items()),
-        }
+        },
     )
     print(f"{OUTPUT.relative_to(ROOT)}: {len(worth)} of {len(stations)} stations, with {len(shown)} places")
     print(f"Marked as closed, so left out: {', '.join(sorted(closed.values())) or 'none'}")
@@ -374,8 +379,8 @@ def main() -> None:
         print(f"  {id}  {by_id[id].name}  {by_id[id].town}  {reached[id][0]} minutes from {reached[id][1]}")
 
 
-def write(data: dict[str, Any]) -> None:
-    """One station and one place on each line, so that a change can be read in Git."""
+def write(output: Path, data: dict[str, Any]) -> None:
+    """One station, place or hike on each line, so that a change can be read in Git."""
 
     def value(item: Any) -> str:
         if isinstance(item, list) and item:
@@ -383,9 +388,9 @@ def write(data: dict[str, Any]) -> None:
         return json.dumps(item, ensure_ascii=False)
 
     text = "{\n" + ",\n".join(f'  "{key}": {value(item)}' for key, item in data.items()) + "\n}\n"
-    part = OUTPUT.with_suffix(".part")
+    part = output.with_suffix(".part")
     part.write_text(text, encoding="utf-8", newline="\n")
-    part.replace(OUTPUT)
+    part.replace(output)
 
 
 if __name__ == "__main__":

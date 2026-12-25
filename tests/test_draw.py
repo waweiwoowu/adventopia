@@ -1,9 +1,20 @@
 from collections import Counter
+from collections.abc import Collection
+from dataclasses import replace
+from datetime import datetime, timedelta
 
 from random_taiwalk import draw
+from random_taiwalk.draw import CLOSED, Outing
+from random_taiwalk.hikes import load as load_hikes
+from random_taiwalk.outside import News, Notice
 from random_taiwalk.places import Place, load
+from random_taiwalk.when import DARK, RAIN, STORM, WARNING, Alert
+from tests.weather import MONDAY, forecast
 
 STATIONS = load().stations
+HIKES = load_hikes().hikes
+OPEN = {hike.id for hike in HIKES.values() if not hike.closed}
+ROCKY = {hike.id for hike in HIKES.values() if hike.note}
 
 
 def test_a_draw_is_never_one_of_the_recent_stations() -> None:
@@ -34,3 +45,86 @@ def test_the_first_page_has_the_best_and_different_kinds() -> None:
 
 def page_has(page: list[Place], name: str) -> bool:
     return name in [place.name for place in page]
+
+
+# ---- Hikes ----
+
+
+def news(
+    rain: Collection[int] = (), storm: Collection[int] = (), *alerts: Alert, notices: tuple[Notice, ...] = ()
+) -> News:
+    return News(forecast(rain, storm), alerts, notices)
+
+
+def notice(text: str, days_ago: float) -> Notice:
+    return Notice("公告", text, "https://www.geo.gov.taipei/", MONDAY - timedelta(days=days_ago))
+
+
+def outings(news: News, recent: Collection[str] = (), now: datetime = MONDAY, times: int = 300) -> dict[str, Outing]:
+    """What may come up, by the hike's id."""
+    drawn = [draw.hike(HIKES.values(), list(recent), now, news) for _ in range(times)]
+    return {outing.hike.id: outing for outing in drawn if outing}
+
+
+def test_on_a_fine_morning_any_open_hike_comes_up_for_today() -> None:
+    found = outings(news())
+    assert found.keys() == OPEN and "xiangshan" not in found
+    assert all(outing.window.day == outing.today == MONDAY.date() for outing in found.values())
+    assert all(outing.skipped == () and not outing.wet for outing in found.values())
+
+
+def test_a_chat_gets_its_recent_hikes_again_only_when_nothing_else_is_left() -> None:
+    recent = sorted(OPEN)[:10]
+    assert outings(news(), recent).keys() == OPEN - set(recent)
+    assert outings(news(), sorted(OPEN)).keys() == OPEN
+
+
+def test_the_first_day_that_will_do_and_why_not_sooner() -> None:
+    evening = MONDAY.replace(hour=19)
+    found = outings(news(), now=evening).values()
+    assert {(outing.window.day - outing.today, outing.skipped) for outing in found} == {(timedelta(days=1), (DARK,))}
+    tomorrow = range(24, 48, 3)
+    found = outings(news(rain=tomorrow), now=evening).values()
+    assert {(outing.window.day - outing.today, outing.skipped) for outing in found} == {
+        (timedelta(days=2), (DARK, RAIN))
+    }
+    found = outings(news(storm=[6, 30])).values()  # in the morning, on both days
+    assert {outing.skipped for outing in found} == {(STORM, STORM)}
+
+
+def test_when_it_rains_for_three_days_only_the_easy_hikes_come_up() -> None:
+    found = outings(news(rain=range(0, 96, 3)))
+    assert found.keys() == OPEN - ROCKY and all(outing.wet for outing in found.values())
+    assert outings(news(rain=range(0, 96, 3)), sorted(OPEN - ROCKY)).keys() == OPEN - ROCKY
+
+
+def test_no_hike_in_storms_or_when_nobody_knows() -> None:
+    typhoon = Alert("陸上颱風警報", MONDAY - timedelta(hours=9), MONDAY + timedelta(days=3))
+    assert outings(news((), (), typhoon)) == outings(news(storm=range(0, 96, 3))) == {}
+    known = news()
+    assert outings(replace(known, forecast=None)) == outings(replace(known, alerts=None)) == {}
+
+
+def test_a_warning_that_does_not_rule_it_out_is_told() -> None:
+    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1))
+    later = Alert("濃霧特報", MONDAY + timedelta(days=2), MONDAY + timedelta(days=3))
+    found = outings(news((), (), wind, later))
+    assert found.keys() == OPEN - ROCKY and {outing.alerts for outing in found.values()} == {(wind,)}
+    found = outings(news((), (), wind), OPEN - ROCKY)
+    assert found.keys() == ROCKY  # none of them today or tomorrow
+    assert {outing.skipped for outing in found.values()} == {(WARNING, WARNING)}
+
+
+def test_a_hike_that_a_new_notice_names_is_left_out() -> None:
+    new, old = notice("天母古道、貴子坑與白石湖吊橋封閉", 13), notice("虎山步道施工", 15)
+    found = outings(news(notices=(new, old)))
+    assert found.keys() == OPEN - {"tianmu", "guizikeng", "daluntoushan", "zhongyongshan"}
+    assert found["hushan"].notices == (old,) and found["maokong"].notices == ()
+    assert outings(replace(news(), notices=None))["hushan"].notices is None
+
+
+def test_a_long_closure_ends() -> None:
+    hill = replace(HIKES["hushan"], closed=MONDAY.date())
+    outing = draw.hike([hill], [], MONDAY, news())
+    assert outing is not None and outing.skipped == (CLOSED,)
+    assert draw.hike([replace(hill, closed=MONDAY.date() + timedelta(days=2))], [], MONDAY, news()) is None

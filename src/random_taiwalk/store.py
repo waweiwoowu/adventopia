@@ -1,14 +1,16 @@
-"""What the bot remembers, in one SQLite file: each chat's last stations and each person's language. Nothing else: no
-names, no messages, and not where anybody is."""
+"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, and each person's language. Nothing
+else: no names, no messages, and not where anybody is."""
 
 import sqlite3
 from pathlib import Path
 
-from random_taiwalk.draw import REMEMBERED
+from random_taiwalk.draw import HIKES_REMEMBERED, REMEMBERED
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, station TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS drawn_chat ON drawn (chat, number);
+CREATE TABLE IF NOT EXISTS hiked (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, hike TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
 """
 
@@ -23,17 +25,30 @@ class Store:
 
     def recent(self, chat: int) -> list[str]:
         """The keys of the chat's last stations, the newest first."""
-        rows = self._db.execute("SELECT station FROM drawn WHERE chat = ? ORDER BY number DESC", (chat,))
-        return [station for (station,) in rows]
+        return self._last("drawn", "station", chat)
 
     def drew(self, chat: int, station: str) -> None:
-        """Remembers the station, and forgets the chat's older ones."""
+        self._add("drawn", "station", chat, station, REMEMBERED)
+
+    def recent_hikes(self, chat: int) -> list[str]:
+        """The ids of the chat's last hikes, the newest first."""
+        return self._last("hiked", "hike", chat)
+
+    def drew_hike(self, chat: int, hike: str) -> None:
+        self._add("hiked", "hike", chat, hike, HIKES_REMEMBERED)
+
+    def _last(self, table: str, column: str, chat: int) -> list[str]:
+        rows = self._db.execute(f"SELECT {column} FROM {table} WHERE chat = ? ORDER BY number DESC", (chat,))
+        return [idea for (idea,) in rows]
+
+    def _add(self, table: str, column: str, chat: int, idea: str, keep: int) -> None:
+        """Remembers it, and forgets the chat's older ones."""
         with self._db:
-            self._db.execute("INSERT INTO drawn (chat, station) VALUES (?, ?)", (chat, station))
+            self._db.execute(f"INSERT INTO {table} (chat, {column}) VALUES (?, ?)", (chat, idea))
             self._db.execute(
-                "DELETE FROM drawn WHERE chat = ?1 AND number NOT IN "
-                "(SELECT number FROM drawn WHERE chat = ?1 ORDER BY number DESC LIMIT ?2)",
-                (chat, REMEMBERED),
+                f"DELETE FROM {table} WHERE chat = ?1 AND number NOT IN "
+                f"(SELECT number FROM {table} WHERE chat = ?1 ORDER BY number DESC LIMIT ?2)",
+                (chat, keep),
             )
 
     def language(self, person: int) -> str | None:

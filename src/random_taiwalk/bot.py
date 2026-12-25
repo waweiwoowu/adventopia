@@ -3,6 +3,7 @@
 import logging
 import random
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +22,12 @@ from telegram.ext import (
 from telegram.request import HTTPXRequest
 
 from random_taiwalk import draw, texts
+from random_taiwalk.hikes import Hikes
+from random_taiwalk.outside import Outside
 from random_taiwalk.places import Places, Station
 from random_taiwalk.store import Store
 from random_taiwalk.texts import CHINESE, ENGLISH, SAYS
+from random_taiwalk.when import TAIPEI
 
 log = logging.getLogger(__name__)
 
@@ -46,8 +50,8 @@ class Polling(HTTPXRequest):
 
 
 class Bot:
-    def __init__(self, places: Places, store: Store, allowed: frozenset[int]) -> None:
-        self.places, self.store, self.allowed = places, store, allowed
+    def __init__(self, places: Places, hikes: Hikes, outside: Outside, store: Store, allowed: frozenset[int]) -> None:
+        self.places, self.hikes, self.outside, self.store, self.allowed = places, hikes, outside, store, allowed
         self._strangers: set[int] = set()
 
     def application(self, token: str, api: str, alive: Path) -> Application[Any, Any, Any, Any, Any, Any]:
@@ -65,13 +69,16 @@ class Bot:
                 )
             )
             .post_init(_name_the_commands)
+            .post_shutdown(self._close)
             .build()
         )
         app.add_handler(TypeHandler(Update, self._only_the_allowed), group=-1)
         app.add_handler(CommandHandler("draw", self._draw))
+        app.add_handler(CommandHandler("hike", self._hike))
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
         app.add_handler(CallbackQueryHandler(self._draw, pattern=r"^d$"))
+        app.add_handler(CallbackQueryHandler(self._hike, pattern=r"^h$"))
         app.add_handler(CallbackQueryHandler(self._others, pattern=r"^o:\w+:\d+:\d+$"))
         app.add_error_handler(_log)
         return app
@@ -107,6 +114,22 @@ class Bot:
             if "not modified" not in str(error):  # it was tapped twice
                 raise
 
+    async def _hike(self, update: Update, context: Context) -> None:
+        message, language = await self._asked(update)
+        says, chat, news = SAYS[language], message.chat.id, await self.outside.news()
+        hikes, recent = self.hikes.hikes.values(), self.store.recent_hikes(chat)
+        if (outing := draw.hike(hikes, recent, datetime.now(TAIPEI), news)) is None:
+            unknown = news.forecast is None or news.alerts is None
+            buttons = [[_button(says["retry"], "h"), _button(says["first"], "d")]]
+            text = says["no_forecast" if unknown else "no_hike"]
+            await message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons))
+            return
+        route = InlineKeyboardButton(says["route"], url=texts.route(outing.hike))
+        there = InlineKeyboardButton(says["there"], url=texts.way_there(outing.hike))
+        buttons = [[_button(says["again_hike"], "h"), route], [there]]
+        await message.reply_text(texts.hike(outing, language), reply_markup=InlineKeyboardMarkup(buttons))
+        self.store.drew_hike(chat, outing.hike.id)
+
     async def _switch(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
         other = ENGLISH if language == CHINESE else CHINESE
@@ -115,9 +138,9 @@ class Bot:
 
     async def _help(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
-        first = InlineKeyboardButton(SAYS[language]["first"], callback_data="d")
-        text = texts.about(self.places, draw.REMEMBERED, language)
-        await message.reply_text(text, reply_markup=InlineKeyboardMarkup([[first]]))
+        first = [_button(SAYS[language]["first"], "d"), _button(SAYS[language]["first_hike"], "h")]
+        text = texts.about(self.places, self.hikes, language)
+        await message.reply_text(text, reply_markup=InlineKeyboardMarkup([first]))
 
     async def _asked(self, update: Update) -> tuple[Message, str]:
         """The message to answer, and the language of whoever wrote or tapped."""
@@ -130,13 +153,19 @@ class Bot:
     def _shows(self, station: Station, seed: int, number: int, language: str) -> tuple[str, InlineKeyboardMarkup]:
         """A page of the station's places, and its buttons, which hold all that the next tap needs."""
         says = SAYS[language]
-        row = [InlineKeyboardButton(says["again"], callback_data="d")]
+        row = [_button(says["again"], "d")]
         if (pages := draw.pages(station)) > 1:
-            onward = f"o:{station.key}:{seed}:{(number + 1) % pages}"
-            row.append(InlineKeyboardButton(says["others"], callback_data=onward))
+            row.append(_button(says["others"], f"o:{station.key}:{seed}:{(number + 1) % pages}"))
         eat = InlineKeyboardButton(says["food"], url=texts.food(station, language))
         text = texts.station(station, draw.page(station, seed, number), language)
         return text, InlineKeyboardMarkup([row, [eat]])
+
+    async def _close(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
+        await self.outside.close()
+
+
+def _button(text: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text, callback_data=data)
 
 
 def _person(update: Update) -> User:
@@ -147,7 +176,7 @@ def _person(update: Update) -> User:
 async def _name_the_commands(app: Application[Any, Any, Any, Any, Any, Any]) -> None:
     """What Telegram lists when someone types a slash."""
     for language, code in ((ENGLISH, None), (CHINESE, "zh")):
-        commands = [BotCommand(name, SAYS[language][name]) for name in ("draw", "lang", "start")]
+        commands = [BotCommand(name, SAYS[language][name]) for name in ("draw", "hike", "lang", "start")]
         await app.bot.set_my_commands(commands, language_code=code)
 
 
