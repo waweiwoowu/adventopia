@@ -55,6 +55,7 @@ jobs:
           git switch -c "data/$today"
           git commit -am "Fresh data of $today"
           git push --force origin "data/$today"
-          # GitHub starts no checks by itself for a pull request that a workflow opens.
+          # GitHub holds the checks of a pull request that a workflow opens until someone approves them. So this
+          # starts them, and ci.yml puts the result on the commit, where the pull request shows it.
           gh workflow run ci.yml --ref "data/$today"
           gh pr create --title "Fresh data of $today" --body-file "$RUNNER_TEMP/changes.md" --head "data/$today"
