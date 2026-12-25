@@ -6,9 +6,9 @@ from datetime import date
 from html import escape
 from urllib.parse import urlencode
 
-from random_taiwalk.draw import HIKES_REMEMBERED, REMEMBERED, Outing
-from random_taiwalk.hikes import End, Hike, Hikes, Point, Stop
-from random_taiwalk.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
+from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
+from adventopia.hikes import End, Hike, Hikes, Point, Stop
+from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
 
 CHINESE, ENGLISH = "zh", "en"
 

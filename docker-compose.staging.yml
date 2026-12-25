@@ -2,20 +2,20 @@
 #   Start:  docker compose -f docker-compose.staging.yml up -d --build --wait     (waits until Telegram answers the bot)
 #   Logs:   docker compose -f docker-compose.staging.yml logs -f
 #   Stop:   docker compose -f docker-compose.staging.yml down                     (-v also deletes the database)
-name: random-taiwalk-staging
+name: adventopia-staging
 
 services:
   bot:
     build: .
     # Its own tag, so that a staging build never replaces the image that production runs.
-    image: random-taiwalk:candidate
+    image: adventopia:candidate
     # One test bot for all my projects: Docker refuses a second container with this name.
     container_name: telegram-staging-bot
     env_file: .env.staging # copy .env.staging.example, and fill it in; Git ignores it
     environment:
       TZ: Asia/Taipei
     volumes:
-      - random-taiwalk-data-staging:/data
+      - adventopia-data-staging:/data
     networks: [default]
     read_only: true # it writes only the database, and /tmp
     tmpfs: [/tmp]
@@ -29,8 +29,8 @@ services:
     restart: "no"
 
 volumes:
-  random-taiwalk-data-staging:
-    name: random-taiwalk-data-staging
+  adventopia-data-staging:
+    name: adventopia-data-staging
 
 networks:
   # A pinned subnet, out of the PC's 10.89.0.0/16 for containers: Docker's own choice can clash with the home network.

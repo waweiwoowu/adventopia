@@ -1,4 +1,4 @@
-"""Starts the bot: `random-taiwalk`, with its settings in the environment (.env.staging.example says which)."""
+"""Starts the bot: `adventopia`, with its settings in the environment (.env.staging.example says which)."""
 
 import logging
 import os
@@ -10,12 +10,12 @@ from pathlib import Path
 from telegram import Update
 from telegram.error import InvalidToken
 
-from random_taiwalk import hikes, outside, places
-from random_taiwalk.bot import Bot
-from random_taiwalk.store import Store
+from adventopia import hikes, outside, places
+from adventopia.bot import Bot
+from adventopia.store import Store
 
-log = logging.getLogger("random_taiwalk")
-ALIVE = Path(tempfile.gettempdir()) / "random-taiwalk-alive"  # the Dockerfile's health check reads it
+log = logging.getLogger("adventopia")
+ALIVE = Path(tempfile.gettempdir()) / "adventopia-alive"  # the Dockerfile's health check reads it
 
 
 class Discreet(logging.Formatter):
@@ -51,7 +51,7 @@ def main() -> None:
     stations, hills = places.load(), hikes.load()
     weather = os.environ.get("WEATHER_URL") or outside.WEATHER
     notices = os.environ.get("NOTICES_URL") or outside.NOTICES
-    store = Store(Path(os.environ.get("DATA_DIR", "data")) / "random-taiwalk.db")
+    store = Store(Path(os.environ.get("DATA_DIR", "data")) / "adventopia.db")
     log.info(
         "%s of %s stations, and %s hikes; chats on the list: %s",
         len(stations.stations),

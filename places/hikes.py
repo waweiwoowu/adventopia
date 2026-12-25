@@ -1,4 +1,4 @@
-"""Writes src/random_taiwalk/hikes.json: hikes on Taipei's hills, each from a metro station or bus stop to another.
+"""Writes src/adventopia/hikes.json: hikes on Taipei's hills, each from a metro station or bus stop to another.
 
     uv run --no-sync python -m places.hikes [--fresh]
 
@@ -46,7 +46,7 @@ from osmium.filter import KeyFilter
 from places.build import CACHE, MAP, ROOT, Point, Station, ask, download, mapped, metres, planner, write
 
 TABLE = ROOT / "places" / "hikes.csv"
-OUTPUT = ROOT / "src" / "random_taiwalk" / "hikes.json"
+OUTPUT = ROOT / "src" / "adventopia" / "hikes.json"
 
 TRAILS = (
     "https://data.taipei/api/dataset/b5726297-d172-4ba7-b5c4-31de38e184e1/resource/"

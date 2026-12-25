@@ -52,8 +52,8 @@ def docker(*arguments: str, check: bool = True) -> str:
 
 
 def outside() -> int:
-    name = f"random-taiwalk-proof-{uuid.uuid4().hex[:8]}"
-    image, bot, telegram = "random-taiwalk:proof", f"{name}-bot", f"{name}-telegram"
+    name = f"adventopia-proof-{uuid.uuid4().hex[:8]}"
+    image, bot, telegram = "adventopia:proof", f"{name}-bot", f"{name}-telegram"
     started = time.monotonic()
     docker("build", "--tag", image, str(ROOT))
     report("The image", f"built in {time.monotonic() - started:.0f} s")
@@ -295,7 +295,7 @@ class Outdoors:
             rain.append({**slot, "ElementValue": {"ProbabilityOfPrecipitation": "60" if storm else "10"}})
             weather.append({**slot, "ElementValue": {"Weather": "短暫陣雨或雷雨" if storm else "多雲"}})
         elements = [{"ElementName": "3小時降雨機率", "Time": rain}, {"ElementName": "天氣現象", "Time": weather}]
-        hikes = json.loads(files("random_taiwalk").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
+        hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
         districts = {district for hike in hikes for district in hike["districts"]}
         places = [{"LocationName": district, "WeatherElement": elements} for district in districts]
         dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": {"Location": places}}
@@ -365,11 +365,11 @@ INCLUDED = {"zh": "好，「{}」會再出現。", "en": "OK, {} can come up aga
 class Proof:
     def __init__(self, telegram: Telegram, outdoors: Outdoors) -> None:
         self.telegram, self.outdoors = telegram, outdoors
-        data = json.loads(files("random_taiwalk").joinpath("places.json").read_text(encoding="utf-8"))
+        data = json.loads(files("adventopia").joinpath("places.json").read_text(encoding="utf-8"))
         self.stations: dict[str, Any] = {station["name"]: station for station in data["stations"]}
         self.places = {place["id"]: place for place in data["places"]}
         self.closed = {name for _, name in data["closed"]}
-        hikes = json.loads(files("random_taiwalk").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
+        hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
         self.hikes = {hike["name"]: hike for hike in hikes}
         self.shut = {hike["name"] for hike in hikes if hike["closed"] > f"{self.today()}"}  # tomorrow too
         self.named = {hike["name"] for hike in hikes if any(word in NEW_NOTICE for word in hike["notices"])}

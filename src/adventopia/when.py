@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
-from random_taiwalk.hikes import Hike
+from adventopia.hikes import Hike
 
 TAIPEI = timezone(timedelta(hours=8))  # whatever the clock of the machine says
 MORNING = time(6)  # nobody sets off earlier

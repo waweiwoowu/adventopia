@@ -1,4 +1,4 @@
-# Brief: Random Taiwalk (隨機台步), a random walk through Taiwan
+# Brief: adventopia, a little utopia filled with adventures
 
 ## Problem
 

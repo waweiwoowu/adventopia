@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from random_taiwalk.when import TAIPEI, Alert, Forecast, Slot
+from adventopia.when import TAIPEI, Alert, Forecast, Slot
 
 log = logging.getLogger(__name__)
 

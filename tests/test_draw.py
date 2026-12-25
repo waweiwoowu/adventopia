@@ -3,12 +3,12 @@ from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from random_taiwalk import draw
-from random_taiwalk.draw import CLOSED, Outing
-from random_taiwalk.hikes import load as load_hikes
-from random_taiwalk.outside import News, Notice
-from random_taiwalk.places import Place, load
-from random_taiwalk.when import DARK, RAIN, STORM, WARNING, Alert
+from adventopia import draw
+from adventopia.draw import CLOSED, Outing
+from adventopia.hikes import load as load_hikes
+from adventopia.outside import News, Notice
+from adventopia.places import Place, load
+from adventopia.when import DARK, RAIN, STORM, WARNING, Alert
 from tests.weather import MONDAY, forecast
 
 STATIONS = load().stations

@@ -30,13 +30,13 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from random_taiwalk import draw, texts
-from random_taiwalk.hikes import Hike, Hikes
-from random_taiwalk.outside import Outside
-from random_taiwalk.places import Place, Places, Station
-from random_taiwalk.store import HIKE, PLACE, STATION, Store
-from random_taiwalk.texts import CHINESE, ENGLISH, SAYS
-from random_taiwalk.when import TAIPEI
+from adventopia import draw, texts
+from adventopia.hikes import Hike, Hikes
+from adventopia.outside import Outside
+from adventopia.places import Place, Places, Station
+from adventopia.store import HIKE, PLACE, STATION, Store
+from adventopia.texts import CHINESE, ENGLISH, SAYS
+from adventopia.when import TAIPEI
 
 log = logging.getLogger(__name__)
 

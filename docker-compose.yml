@@ -4,17 +4,17 @@
 #   Stop:              docker compose down                                       (-v also deletes the database)
 #   Go back:           git switch --detach <an older commit>, then start it
 # docker-compose.staging.yml is the rehearsal, with a test bot. Only its names, its restart and its subnet differ.
-name: random-taiwalk
+name: adventopia
 
 services:
   bot:
     build: .
-    image: random-taiwalk:latest
+    image: adventopia:latest
     env_file: .env.production # copy .env.production.example, and fill it in; Git ignores it
     environment:
       TZ: Asia/Taipei
     volumes:
-      - random-taiwalk-data:/data
+      - adventopia-data:/data
     networks: [default]
     read_only: true # it writes only the database, and /tmp
     tmpfs: [/tmp]
@@ -27,8 +27,8 @@ services:
     restart: unless-stopped
 
 volumes:
-  random-taiwalk-data:
-    name: random-taiwalk-data
+  adventopia-data:
+    name: adventopia-data
 
 networks:
   # A pinned subnet, out of the PC's 10.89.0.0/16 for containers: Docker's own choice can clash with the home network.
