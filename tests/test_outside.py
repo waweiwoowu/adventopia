@@ -2,14 +2,15 @@ import asyncio
 import json
 import threading
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
 
 from adventopia import outside
-from adventopia.outside import News, Outside, read_forecast, read_notices, read_warnings
+from adventopia.outside import News, Outside, read_forecast, read_notices, read_park, read_warnings
 from adventopia.when import TAIPEI, Alert, Slot
 
 NOW = datetime.now(TAIPEI).replace(minute=0, second=0, microsecond=0)
@@ -58,6 +59,17 @@ def notices(*items: tuple[str, str, str]) -> bytes:
     return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>{found}</channel></rss>'.encode()
 
 
+def park(*items: tuple[int, str, str | None, datetime, datetime | None]) -> bytes:
+    """The list behind the park's page: a number, a title, HTML, and from when until when the page shows it."""
+
+    def utc(moment: datetime | None) -> str | None:
+        return f"{moment.astimezone(UTC):%Y-%m-%dT%H:%M:%S.000Z}" if moment else None
+
+    keys = ("id", "title", "content", "publish_up", "publish_down")
+    rows = [(id, title, text, utc(up), utc(down)) for id, title, text, up, down in items]
+    return json.dumps([{**dict(zip(keys, row, strict=True)), "is_top": 1} for row in rows]).encode()
+
+
 NOTICE = ("象山步道部分封閉", "<p>攝手平臺段&nbsp;&nbsp;封閉</p>", "Thu, 24 Dec 2026 10:00:00 +0800")
 
 
@@ -99,11 +111,38 @@ def test_the_notices() -> None:
         read_notices(notices())
 
 
+DAY = timedelta(days=1)
+CLOSED = (4753, "龍鳳谷親水公園\u3000暫停開放", "<p>&nbsp;施工期間<br>全面封閉</p>", NOW - DAY, NOW + 60 * DAY)
+
+
+def test_the_parks_notices_are_those_that_its_page_shows() -> None:
+    early = NOW.replace(hour=0) - 20 * DAY  # which is still the day before in the park's list, in UTC
+    first, second = read_park(
+        park(
+            (4744, "擎天崗", None, early, None),
+            CLOSED,
+            (4700, "taken down", "", NOW - 9 * DAY, NOW - DAY),
+            (4754, "not up yet", "", NOW + DAY, None),
+            (676, "too old", "", NOW - 200 * DAY, None),
+        )
+    )
+    assert (first.title, first.text) == ("龍鳳谷親水公園 暫停開放", "施工期間 全面封閉")
+    assert (first.link, first.date) == ("https://www.ymsnp.gov.tw/ch/titlelist/news/4753", NOW - DAY)
+    assert (second.title, second.text, second.date.date()) == ("擎天崗", "", early.date())
+    with pytest.raises(ValueError, match="no notices"):
+        read_park(park())
+
+
 class Sites(HTTPServer):
-    """The three addresses, on this PC. An empty body is an error, as from a site that is down."""
+    """The four addresses, on this PC. An empty body is an error, as from a site that is down."""
 
     def __init__(self) -> None:
-        self.bodies = {outside.FORECAST: forecast(), outside.WARNINGS: warnings(None), "/notices": notices(NOTICE)}
+        self.bodies = {
+            outside.FORECAST: forecast(),
+            outside.WARNINGS: warnings(None),
+            "/notices": notices(NOTICE),
+            "/park": park(CLOSED),
+        }
         self.asked: list[str] = []
         sites = self
 
@@ -138,7 +177,7 @@ def read(sites: Sites, monkeypatch: pytest.MonkeyPatch, *minutes: float) -> list
 
     async def go() -> None:
         nonlocal clock
-        reader = Outside(sites.url, f"{sites.url}/notices")
+        reader = Outside(sites.url, f"{sites.url}/notices", f"{sites.url}/park")
         for minute in minutes:
             clock = minute
             if minute in then:
@@ -156,16 +195,18 @@ then: dict[float, dict[str, bytes]] = {}
 def test_it_reads_at_most_every_ten_minutes(sites: Sites, monkeypatch: pytest.MonkeyPatch) -> None:
     first, second, third = read(sites, monkeypatch, 0, 9.9, 10)
     assert first == second == third
-    assert first.forecast and first.alerts == () and first.notices
-    assert sorted(sites.asked) == sorted([outside.FORECAST, outside.WARNINGS, "/notices"] * 2)
+    assert first.forecast and first.alerts == () and first.notices and first.park
+    assert sorted(sites.asked) == sorted([outside.FORECAST, outside.WARNINGS, "/notices", "/park"] * 2)
 
 
 def test_what_it_read_counts_for_a_while_after_a_failure(sites: Sites, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(then, 10, {outside.FORECAST: b"", outside.WARNINGS: b"<html>", "/notices": b"{}"})
+    monkeypatch.setitem(
+        then, 10, {outside.FORECAST: b"", outside.WARNINGS: b"<html>", "/notices": b"{}", "/park": b"[{}]"}
+    )
     news = read(sites, monkeypatch, 0, 10, 10.5, 39, 41)
     assert news[0] == news[1] == news[2] == news[3]
-    assert news[4] == News(None, None, None)
-    assert len(sites.asked) == 3 * 4  # at 0, 10, 39 and 41 minutes: after a failure it waits for one
+    assert news[4] == News(None, None, None, None)
+    assert len(sites.asked) == 4 * 4  # at 0, 10, 39 and 41 minutes: after a failure it waits for one
 
 
 def test_nothing_at_first_and_later_everything(sites: Sites, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,5 +214,16 @@ def test_nothing_at_first_and_later_everything(sites: Sites, monkeypatch: pytest
     sites.bodies = dict.fromkeys(fine, b"")
     monkeypatch.setitem(then, 2, fine)
     before, after = read(sites, monkeypatch, 0, 2)
-    assert before == News(None, None, None)
-    assert after.forecast and after.alerts == () and after.notices
+    assert before == News(None, None, None, None)
+    assert after.forecast and after.alerts == () and after.notices and after.park
+
+
+@pytest.mark.parametrize("failing", ["/notices", "/park"])
+@pytest.mark.parametrize("answer", [b"", "<!DOCTYPE html><title>系統維護中</title>".encode()])  # the park's, with 200
+def test_one_that_fails_does_not_break_the_others(
+    sites: Sites, monkeypatch: pytest.MonkeyPatch, failing: str, answer: bytes
+) -> None:
+    (whole,) = read(sites, monkeypatch, 0)
+    sites.bodies[failing] = answer
+    (news,) = read(sites, monkeypatch, 0)
+    assert news == replace(whole, **{failing.removeprefix("/"): None})

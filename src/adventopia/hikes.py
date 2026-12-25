@@ -52,7 +52,7 @@ class Hike:
     note: str  # what to know beforehand: rock or ropes, which are slippery after rain
     note_english: str
     notices: tuple[str, ...]  # the words by which the city's notices would name it
-    park: bool  # part of it is in the national park, which has notices of its own
+    park: tuple[str, ...]  # the same for the national park's notices, if part of it is in there
 
     @property
     def time(self) -> timedelta:
@@ -84,6 +84,7 @@ def load(text: str | None = None) -> Hikes:
                 "end": end(row["end"]),
                 "closed": date.fromisoformat(row["closed"]) if row["closed"] else None,
                 "notices": tuple(row["notices"]),
+                "park": tuple(row["park"]),
             }
         )
         for row in data["hikes"]

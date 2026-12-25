@@ -73,7 +73,8 @@ class Outing:
     skipped: tuple[str, ...]  # why not on the days before, one for each: DARK, RAIN, STORM, WARNING or CLOSED
     wet: bool  # rain is likely on all the days, so this is the best there is
     alerts: tuple[Alert, ...]  # warnings for the day that don't rule it out, such as wind
-    notices: tuple[Notice, ...] | None  # older ones that name it, the newest first; None if they can't be read
+    notices: tuple[Notice, ...] | None  # the city's older ones that name it, the newest first; None if it can't be read
+    park: tuple[Notice, ...] | None  # and the national park's
 
 
 def hike(hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News) -> Outing | None:
@@ -84,8 +85,12 @@ def hike(hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News
     forecast, alerts = news.forecast, news.alerts
     today = now.astimezone(TAIPEI).date()
     days = [today + timedelta(days=ahead) for ahead in range(DAYS)]
-    named = {one: _that_name(one, news.notices or ()) for one in hikes}
-    open_ = [one for one, notices in named.items() if not any(now - notice.date < NEW for notice in notices)]
+    named = {one: (_that_name(one.notices, news.notices), _that_name(one.park, news.park)) for one in hikes}
+    open_ = [
+        one
+        for one, (city, park) in named.items()
+        if not any(now - notice.date < NEW for notice in (*(city or ()), *(park or ())))
+    ]
 
     def look(one: Hike, day: date, dry: bool) -> Window | str:
         closed = one.closed is not None and day <= one.closed
@@ -105,10 +110,13 @@ def hike(hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News
                         skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
                         wet=not dry,
                         alerts=tuple(a for a in alerts if a.start < seen.down and a.end > seen.first),
-                        notices=None if news.notices is None else named[one],
+                        notices=named[one][0],
+                        park=named[one][1],
                     )
     return None
 
 
-def _that_name(hike: Hike, notices: Iterable[Notice]) -> tuple[Notice, ...]:
-    return tuple(one for one in notices if any(word in one.title + one.text for word in hike.notices))
+def _that_name(words: Collection[str], notices: Iterable[Notice] | None) -> tuple[Notice, ...] | None:
+    if notices is None:
+        return None
+    return tuple(one for one in notices if any(word in one.title + one.text for word in words))

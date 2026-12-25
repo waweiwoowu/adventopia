@@ -3,6 +3,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
+import pytest
+
 from adventopia import draw
 from adventopia.draw import CLOSED, Outing
 from adventopia.hikes import load as load_hikes
@@ -96,9 +98,13 @@ def page_has(page: list[Place], name: str) -> bool:
 
 
 def news(
-    rain: Collection[int] = (), storm: Collection[int] = (), *alerts: Alert, notices: tuple[Notice, ...] = ()
+    rain: Collection[int] = (),
+    storm: Collection[int] = (),
+    *alerts: Alert,
+    notices: tuple[Notice, ...] = (),
+    park: tuple[Notice, ...] = (),
 ) -> News:
-    return News(forecast(rain, storm), alerts, notices)
+    return News(forecast(rain, storm), alerts, notices, park)
 
 
 def notice(text: str, days_ago: float) -> Notice:
@@ -166,6 +172,32 @@ def test_a_hike_that_a_new_notice_names_is_left_out() -> None:
     assert found.keys() == OPEN - {"tianmu", "guizikeng", "daluntoushan", "zhongyongshan"}
     assert found["hushan"].notices == (old,) and found["maokong"].notices == ()
     assert outings(replace(news(), notices=None))["hushan"].notices is None
+
+
+def test_the_parks_notices_close_only_the_hikes_in_the_park() -> None:
+    new, old = notice("龍鳳谷親水公園、中正山與貴子坑封閉", 13), notice("坪頂古圳步道施工", 15)
+    found = outings(news(park=(new, old)))
+    assert found.keys() == OPEN - {"yangfeng", "zhongzhengshan"}
+    assert found["pingding"].park == (old,) and found["pingding"].notices == () == found["hengling"].park
+    unread = outings(replace(news(notices=(new,)), park=None))  # the city's still count, and all others come up
+    assert unread.keys() == OPEN - {"yangfeng", "zhongzhengshan", "guizikeng"}
+    assert unread["pingding"].park is None and unread["pingding"].notices == ()
+
+
+@pytest.mark.parametrize(
+    ("words", "ids"),
+    [  # from the park's notices of 2026, and its page about the state of its trails
+        ("龍鳳谷親水公園12/29起進行無障礙環境改善 施工期間暫停開放", {"yangfeng"}),
+        ("中正山步道(中正山第1登山口至中正山停車場)", {"zhongzhengshan"}),
+        ("坪頂古圳步道", {"pingding"}),
+        ("守護百年歷史記憶！竹子湖蓬萊米原種田故事館12/1起閉館整修", set()),  # a museum
+        ("連續假期期間，時逢竹子湖繡球花季，上山管制自7時至16時", set()),
+        ("往擎天崗嶺頭喦的步道封閉，請改搭公車至頂半嶺站", set()),  # a shrine, and a bus stop
+        ("七星山主峰步道部分路段封閉施工 遊客請改道通行", set()),
+    ],
+)
+def test_the_words_for_the_parks_notices(words: str, ids: set[str]) -> None:
+    assert OPEN - outings(news(park=(notice(words, 1),))).keys() == ids
 
 
 def test_a_long_closure_ends() -> None:
