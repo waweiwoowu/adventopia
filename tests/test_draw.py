@@ -175,12 +175,12 @@ def test_a_hike_that_a_new_notice_names_is_left_out() -> None:
 
 
 def test_the_parks_notices_close_only_the_hikes_in_the_park() -> None:
-    new, old = notice("龍鳳谷親水公園、中正山與貴子坑封閉", 13), notice("坪頂古圳步道施工", 15)
+    new, old = notice("橫嶺古道、中正山與貴子坑封閉", 13), notice("坪頂古圳步道施工", 15)
     found = outings(news(park=(new, old)))
-    assert found.keys() == OPEN - {"yangfeng", "zhongzhengshan"}
-    assert found["pingding"].park == (old,) and found["pingding"].notices == () == found["hengling"].park
+    assert found.keys() == OPEN - {"hengling", "zhongzhengshan"}
+    assert found["pingding"].park == (old,) and found["pingding"].notices == () == found["zhuzihu"].park
     unread = outings(replace(news(notices=(new,)), park=None))  # the city's still count, and all others come up
-    assert unread.keys() == OPEN - {"yangfeng", "zhongzhengshan", "guizikeng"}
+    assert unread.keys() == OPEN - {"hengling", "zhongzhengshan", "guizikeng"}
     assert unread["pingding"].park is None and unread["pingding"].notices == ()
 
 
@@ -197,7 +197,9 @@ def test_the_parks_notices_close_only_the_hikes_in_the_park() -> None:
     ],
 )
 def test_the_words_for_the_parks_notices(words: str, ids: set[str]) -> None:
-    assert OPEN - outings(news(park=(notice(words, 1),))).keys() == ids
+    known = news(park=(notice(words, 1),))
+    hikes = [replace(hike, closed=None) for hike in HIKES.values()]
+    assert {hike.id for hike in hikes if draw.hike([hike], [], MONDAY, known) is None} == ids
 
 
 def test_a_long_closure_ends() -> None:
