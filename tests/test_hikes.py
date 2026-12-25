@@ -32,7 +32,7 @@ def test_it_says_what_the_table_says() -> None:
             "end": ride(hike.end, False),
             "closed": f"{hike.closed or ''}",
             "notices": " ".join(hike.notices),
-            "park": "yes" if hike.park else "",
+            "park": " ".join(hike.park),
         }
         assert now == {key: value for key, value in row.items() if key != "via"}, "run places/hikes.py again"
         assert [f"{stop.name}|{stop.english}".strip("|") for stop in hike.via] == [

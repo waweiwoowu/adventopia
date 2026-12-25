@@ -12,7 +12,8 @@ joins a few of them into a hike. It says what only a person can say:
   only keeps the route on the trail;
 - closed: the last day of a long closure, during which it isn't drawn;
 - notices: the words by which the city's notices would name it;
-- park: yes, if it enters Yangmingshan National Park, which has notices of its own.
+- park: if it enters Yangmingshan National Park, the words by which the park's own notices would name it. They look
+  through all of the park's text, where 竹子湖 is also a museum and an address, and 半嶺 a bus stop.
 
 The rest is measured: the way and its length by OSRM, on the map of places/build.py; the climb on the Interior
 Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minutes' rest an hour; and how often the
@@ -361,7 +362,7 @@ def main() -> None:
                     "minutes": time(route.length, up, down),
                     **{key: row[key] for key in ("closed", "note", "note_english")},
                     "notices": row["notices"].split(),
-                    "park": row["park"] == "yes",
+                    "park": row["park"].split(),
                 }
             )
             rides = [f"{'/'.join(zh for zh, _ in e.lines)} every {e.every} min" for e in (start, finish) if e.lines]

@@ -56,7 +56,8 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
   stations and hikes, what isn't for it, and each person's language, and nothing else.
 - **Honest:** nobody checked the opening hours, or whether a trail is open, and every draw says so. It leaves out the
-  hikes that the city's notices named in the last two weeks.
+  hikes that a notice of the city named in the last two weeks. Five hikes are partly in Yangmingshan National Park, and
+  for them the park's notices count too.
 
 ## Run your own
 
@@ -71,8 +72,8 @@ In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without 
 only if that was the last bot to write there.
 
 Stations need nothing but Telegram, since the places are in the image. For a hike it also reads the weather office's
-forecast and the city's notices, which are public and need no key. It comes back by itself after a crash, and after a
-reboot once Docker runs. To update it, `git pull` and start it again as in step 2.
+forecast, and the notices of the city and the national park, which are public and need no key. It comes back by itself
+after a crash, and after a reboot once Docker runs. To update it, `git pull` and start it again as in step 2.
 
 To rehearse a change first, give a test bot's token to `.env.staging`, and start `docker-compose.staging.yml`. Its first
 lines have the commands.
@@ -84,10 +85,10 @@ uv sync
 uv run --no-sync python scripts/prove.py
 ```
 
-This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office
-and the city's notices, which writes and taps as people would. It checks 1,000 stations, 750 hikes in fine weather and
-storms, a typhoon, no forecast, what a chat excluded, three restarts, and that strangers get no answer, in about 20
-seconds. The first run takes longer, since it downloads what the image is made of.
+This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
+and the city's and the park's notices, which writes and taps as people would. It checks 1,000 stations, 750 hikes in
+fine weather and storms, a typhoon, no forecast, no answer from the park, what a chat excluded, three restarts, and that
+strangers get no answer, in about 20 seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
@@ -127,6 +128,11 @@ While it runs, the bot also reads the forecast and the warnings of the 中央氣
 ([open data](https://opendata.cwa.gov.tw)), and the [notices](https://www.geo.gov.taipei/) of the 大地工程處. Of all these
 government sources: 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，
 得利用之。政府資料開放授權條款：https://data.gov.tw/license
+
+For the five hikes in Yangmingshan National Park, it also reads the [notices](https://www.ymsnp.gov.tw/ch/titlelist/news)
+of the 陽明山國家公園管理處. The park has no feed that works, so this is the list behind that page. Its
+[open data statement](https://www.ymsnp.gov.tw/ch/sglarticle/government-open-data-statement) lets anyone use what is on
+its site, free and without asking, if they name the source.
 
 [OSRM](https://project-osrm.org) measured the walks and hikes, and the bot's links open them in
 [BRouter](https://brouter.de/brouter-web/). Which places are worth it, how the trails join into hikes, and the English

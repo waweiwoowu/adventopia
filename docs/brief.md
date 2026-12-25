@@ -24,8 +24,8 @@ A Telegram bot in Docker that draws a station:
 - **When:** the chance of rain, and the latest start to be down half an hour before sunset. No hike in thunder or under
   a heavy rain warning, or if nobody knows.
 - **How:** the ride there and back, the points on the way, length, climb and time, and a map of the route.
-- **Whether it's open:** nobody checked. It says so, with a link to the city's notices, and doesn't draw a hike that
-  they named in the last two weeks.
+- **Whether it's open:** nobody checked. It says so, with a link to the city's notices, and to the national park's for
+  the five hikes that are partly in Yangmingshan. It doesn't draw a hike that they named in the last two weeks.
 
 ## Done when
 

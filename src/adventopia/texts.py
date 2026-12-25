@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.hikes import End, Hike, Hikes, Point, Stop
+from adventopia.outside import PARK_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
 
 CHINESE, ENGLISH = "zh", "en"
@@ -81,7 +82,8 @@ SAYS = {
         "unnamed": "（最近幾則沒提到這裡）。",
         "unread": "（我現在讀不到）。",
         "named": "。{day} 有一則提到這裡：{title}",
-        "park": '有一段在陽明山國家公園，也請看<a href="{}">園方的公告</a>。',
+        "park": '有一段在陽明山國家公園，也請看<a href="{}">園方的公告</a>',
+        "unnamed_park": "（近半年的沒提到這些步道）。",
     },
     ENGLISH: {
         "minutes": "{} min walk",
@@ -156,7 +158,8 @@ SAYS = {
         "unnamed": " (the latest few don't mention it).",
         "unread": " (I can't read them right now).",
         "named": ". One of {day} mentions it: {title}",
-        "park": 'Part of it is in Yangmingshan National Park: look at <a href="{}">the park\'s notices</a> too.',
+        "park": 'Part of it is in Yangmingshan National Park: look at <a href="{}">the park\'s notices</a> too',
+        "unnamed_park": " (those of the last six months don't mention these trails).",
     },
 }
 ALERTS = {"陸上強風特報": "strong wind advisory", "濃霧特報": "dense fog advisory"}  # the others rule a hike out
@@ -164,7 +167,7 @@ WEATHER_OFFICE = "https://opendata.cwa.gov.tw"
 FORECAST = "https://www.cwa.gov.tw/V8/{}/W/County/County.html?CID=63"  # Taipei's; C is the Chinese page, E the English
 CITY = "https://www.geo.gov.taipei/"
 CITY_NOTICES = f"{CITY}News.aspx?n=AFC545DE0EBF76A8&sms=78D644F2755ACCAA"
-PARK_NOTICES = "https://www.ymsnp.gov.tw/ch/titlelist/news"
+PARK_SITE = "https://www.ymsnp.gov.tw/ch"
 
 
 def language(code: str | None) -> str:
@@ -222,17 +225,17 @@ def hike(outing: Outing, language: str) -> str:
     if hike.note:
         how.append(f"⚠️ {_safe(hike.note if chinese else hike.note_english)}")
 
-    trail = says["trail"].format(_safe(CITY_NOTICES))
-    if outing.notices:
-        newest = outing.notices[0]
-        link = newest.link if newest.link.startswith(CITY) else CITY_NOTICES
+    def told(notices: Sequence[Notice] | None, site: str, page: str, unnamed: str) -> str:
+        if not notices:
+            return says["unread" if notices is None else unnamed]
+        newest = notices[0]
+        link = newest.link if newest.link.startswith(site) else page
         posted = f"{newest.date.month}/{newest.date.day}" if chinese else f"{newest.date.day} {newest.date:%b}"
-        trail += says["named"].format(day=posted, title=_link(link, _safe(newest.title)))
-    else:
-        trail += says["unread" if outing.notices is None else "unnamed"]
-    open_ = [trail]
+        return says["named"].format(day=posted, title=_link(link, _safe(newest.title)))
+
+    open_ = [says["trail"].format(_safe(CITY_NOTICES)) + told(outing.notices, CITY, CITY_NOTICES, "unnamed")]
     if hike.park:
-        open_.append(says["park"].format(_safe(PARK_NOTICES)))
+        open_.append(says["park"].format(PARK_NOTICES) + told(outing.park, PARK_NOTICES, PARK_NOTICES, "unnamed_park"))
 
     title = f"⛰️ <b>{_named(hike, language)}</b>"
     parts = [[title, _safe(hike.why if chinese else hike.why_english)], when, how, open_]
@@ -257,7 +260,11 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
         f"{_link(source['url'], _safe(source['name' if chinese else 'english']))} {source['date']}"
         for source in sources.values()
     ]
-    credits += [_link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"), "OSRM"]
+    credits += [
+        _link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"),
+        _link(PARK_SITE, "陽明山國家公園管理處" if chinese else "Yangmingshan National Park Headquarters"),
+        "OSRM",
+    ]
     return "\n".join([help, "", says["sources"] + ("、" if chinese else ", ").join(credits)])
 
 

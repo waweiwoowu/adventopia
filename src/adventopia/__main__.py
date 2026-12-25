@@ -51,6 +51,7 @@ def main() -> None:
     stations, hills = places.load(), hikes.load()
     weather = os.environ.get("WEATHER_URL") or outside.WEATHER
     notices = os.environ.get("NOTICES_URL") or outside.NOTICES
+    park = os.environ.get("PARK_URL") or outside.PARK
     store = Store(Path(os.environ.get("DATA_DIR", "data")) / "adventopia.db")
     log.info(
         "%s of %s stations, and %s hikes; chats on the list: %s",
@@ -59,7 +60,7 @@ def main() -> None:
         len(hills.hikes),
         len(allowed),
     )
-    bot = Bot(stations, hills, outside.Outside(weather, notices), store, allowed)
+    bot = Bot(stations, hills, outside.Outside(weather, notices, park), store, allowed)
     try:
         bot.application(token, api, ALIVE).run_polling(
             allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY],
