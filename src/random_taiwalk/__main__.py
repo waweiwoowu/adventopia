@@ -10,8 +10,8 @@ from pathlib import Path
 from telegram import Update
 from telegram.error import InvalidToken
 
+from random_taiwalk import hikes, outside, places
 from random_taiwalk.bot import Bot
-from random_taiwalk.places import load
 from random_taiwalk.store import Store
 
 log = logging.getLogger("random_taiwalk")
@@ -48,11 +48,20 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every call
 
-    places = load()
+    stations, hills = places.load(), hikes.load()
+    weather = os.environ.get("WEATHER_URL") or outside.WEATHER
+    notices = os.environ.get("NOTICES_URL") or outside.NOTICES
     store = Store(Path(os.environ.get("DATA_DIR", "data")) / "random-taiwalk.db")
-    log.info("%s of %s stations; chats on the list: %s", len(places.stations), places.of, len(allowed))
+    log.info(
+        "%s of %s stations, and %s hikes; chats on the list: %s",
+        len(stations.stations),
+        stations.of,
+        len(hills.hikes),
+        len(allowed),
+    )
+    bot = Bot(stations, hills, outside.Outside(weather, notices), store, allowed)
     try:
-        Bot(places, store, allowed).application(token, api, ALIVE).run_polling(
+        bot.application(token, api, ALIVE).run_polling(
             allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY],
             drop_pending_updates=True,  # nobody waits for an answer to what they asked hours ago
             bootstrap_retries=-1,  # without Telegram at the start, it waits

@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# One process, `random-taiwalk`: the Telegram bot. The places are inside the package, so it needs only Telegram.
+# One process, `random-taiwalk`: the Telegram bot. The places and hikes are inside the package, so it needs only
+# Telegram, and for a hike the public forecast and notices.
 #
 # The Python, pinned to the patch: the same commit builds the same runtime.
 FROM python:3.14.11-slim-trixie

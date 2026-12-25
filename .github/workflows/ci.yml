@@ -37,7 +37,7 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: uv run --no-sync pytest
 
-  # The image as it will run: 1,000 draws, strangers, a restart, and no way out to the data sources.
+  # The image as it will run: stations, hikes in all weathers, strangers, restarts, and no way out to the data sources.
   proof:
     runs-on: ubuntu-latest
     timeout-minutes: 10

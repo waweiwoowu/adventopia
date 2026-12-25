@@ -1,0 +1,423 @@
+"""Writes src/random_taiwalk/hikes.json: hikes on Taipei's hills, each from a metro station or bus stop to another.
+
+    uv run --no-sync python -m places.hikes [--fresh]
+
+The city has 154 trails (data.gov.tw 145689), and most are too short to go out for. So each row of places/hikes.csv
+joins a few of them into a hike. It says what only a person can say:
+- why it's worth it, and in the note what to know beforehand;
+- trails: the city's numbers for them;
+- start and end: a metro station, or a ride such as "北投 > 小7 > 中正山登山口|Zhongzhengshan Trailhead", which at the
+  end goes the other way. Lines that serve the same stop have a space between them;
+- via: the points in between, "name|English latitude longitude", with semicolons. One without a name isn't shown: it
+  only keeps the route on the trail;
+- closed: the last day of a long closure, during which it isn't drawn;
+- notices: the words by which the city's notices would name it;
+- park: yes, if it enters Yangmingshan National Park, which has notices of its own.
+
+The rest is measured: the way and its length by OSRM, on the map of places/build.py; the climb on the Interior
+Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minutes' rest an hour; and how often the
+buses come, by the city's timetable.
+
+It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, or if the way is
+closed or hard to find. The same goes for a rope or a climb on a hike without a note.
+
+It needs Docker. What it downloads stays in .cache; --fresh gets it all again."""
+
+import csv
+import gzip
+import io
+import json
+import math
+import re
+import sys
+import zipfile
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import date
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import osmium
+from osmium.filter import KeyFilter
+
+from places.build import CACHE, MAP, ROOT, Point, Station, ask, download, mapped, metres, planner, write
+
+TABLE = ROOT / "places" / "hikes.csv"
+OUTPUT = ROOT / "src" / "random_taiwalk" / "hikes.json"
+
+TRAILS = (
+    "https://data.taipei/api/dataset/b5726297-d172-4ba7-b5c4-31de38e184e1/resource/"
+    "0d1d7db3-efc1-40d1-ad24-5a1a1f88e06b/download"
+)
+TERRAIN = "https://www.tgos.tw:443/MDE/VirtualDir_TC/Product/6dc9f9a5-484d-45b4-9373-80b2d080c051/" + quote(
+    "分幅_臺北市20MDEM(2026).zip"
+)
+BUSES = "https://tcgbusfs.blob.core.windows.net/blobbus/{}.gz"
+
+OFF = 40  # metres a point may be from the nearest path
+NEAR = 300  # metres from a metro station to a bus stop that counts as its own
+DAY = ("0700", "1900")  # when the buses are counted, and until when they must run
+
+
+@dataclass
+class End:
+    """Where a hike begins or ends: a metro station, or a bus stop and the ride between it and a station."""
+
+    name: str
+    english: str
+    at: Point
+    station: str
+    station_english: str
+    codes: list[str]
+    lines: list[tuple[str, str]]  # the buses, in Chinese and English
+    every: int  # minutes between two of them, on the day with the fewest
+
+
+# ---- The buses ----
+
+
+class Buses:
+    """The city's lines. Most have variants, each with its own timetable, and some of those leave out a stop."""
+
+    def __init__(self, fresh: bool) -> None:
+        def rows(name: str) -> list[dict[str, Any]]:
+            path = download(BUSES.format(name), f"bus-{name}.gz", fresh)
+            found: list[dict[str, Any]] = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8-sig"))["BusInfo"]
+            return found
+
+        self._variants: dict[str, dict[int, str]] = defaultdict(dict)  # a line's, with its English name
+        for route in rows("GetRoute"):
+            self._variants[route["nameZh"]][route["pathAttributeId"]] = route["nameEn"]
+        stops = {stop["Id"]: stop for stop in rows("GetStop")}
+        paths: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        for step in rows("GetPathDetail"):
+            if step["stopId"] in stops:
+                paths[step["pathAttributeId"]].append((step["sequenceNo"], step["stopId"]))
+        self._stops: dict[int, list[tuple[str, Point]]] = {  # a variant's, in order, out and back
+            variant: [
+                (stops[id]["nameZh"], (float(stops[id]["latitude"]), float(stops[id]["longitude"])))
+                for _, id in sorted(path)
+            ]
+            for variant, path in paths.items()
+        }
+        self._times: dict[tuple[int, str], list[tuple[str, str, float]]] = defaultdict(list)  # from, to, minutes apart
+        for row in rows("GetTimeTable"):
+            if row["DateType"] == "0":
+                time = row["DepartureTime"]
+                self._times[row["PathAttributeId"], row["DateValue"]].append((time, time, 0))
+        for row in rows("GetSemiTimeTable"):
+            if row["DateType"] == "0":
+                apart = (int(row["LowHeadway"]) + int(row["LongHeadway"])) / 2
+                times = (row["StartTime"], row["EndTime"], apart)
+                self._times[row["PathAttributeId"], row["DateValue"]].append(times)
+
+    def ride(self, lines: list[str], stop: str, station: Station, up: bool) -> tuple[Point, list[tuple[str, str]], int]:
+        """Where the stop is, the lines' names, and the minutes between two buses, all lines together, on the day of
+        the week with the fewest. `up` is from the station to the stop."""
+        places: list[Point] = []
+        names = []
+        a_day = [0.0] * 7
+        for line in lines:
+            serves = [variant for variant in self._variants[line] if self._goes(variant, stop, station, up, places)]
+            counts = [sum(self._departures(variant, str(day)) for variant in serves) for day in range(1, 8)]
+            last = min(max((self._last(variant, str(day)) for variant in serves), default="") for day in range(1, 8))
+            if min(counts) < 1 or (last < DAY[1] and not up):
+                raise SystemExit(f"{line} doesn't run between {station.name} and {stop} all day, every day")
+            a_day = [total + count for total, count in zip(a_day, counts, strict=True)]
+            english = self._variants[line][serves[0]]
+            names.append((line, re.sub(r"(?<=\d)(?=[A-Z][a-z])", " ", english)))
+        return places[0], names, max(5, 5 * round(720 / min(a_day) / 5))
+
+    def _goes(self, variant: int, stop: str, station: Station, up: bool, places: list[Point]) -> bool:
+        """Whether it calls at the two in that order. Adds the stop's place."""
+        order = self._stops.get(variant, [])
+        if not up:
+            order = order[::-1]
+        near = [i for i, (_, at) in enumerate(order) if min(metres(at, part) for part in station.points) <= NEAR]
+        there = [i for i, (name, _) in enumerate(order) if name == stop and near and i > near[0]]
+        if there:
+            places.append(order[there[0]][1])
+        return bool(there)
+
+    def _departures(self, variant: int, day: str) -> float:
+        count = 0.0
+        for start, end, apart in self._times[variant, day]:
+            if apart:
+                start, end = max(start, DAY[0]), min(end, DAY[1])
+                count += max(0, _minutes(end) - _minutes(start)) / apart
+            else:
+                count += DAY[0] <= start < DAY[1]
+        return count
+
+    def _last(self, variant: int, day: str) -> str:
+        return max((end for _, end, _ in self._times[variant, day]), default="")
+
+
+def _minutes(clock: str) -> int:
+    return int(clock[:2]) * 60 + int(clock[2:])
+
+
+# ---- The climb and the time ----
+
+
+class Terrain:
+    """Heights above the sea: the model has one for every 20 metres."""
+
+    def __init__(self, path: Path) -> None:
+        self._heights: dict[tuple[int, int], float] = {}
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                if name.endswith(".grd"):
+                    for line in archive.read(name).splitlines():
+                        if len(numbers := line.split()) == 3:
+                            east, north, height = map(float, numbers)
+                            self._heights[int(east), int(north)] = height
+
+    def height(self, at: Point) -> float:
+        """Between the four around it."""
+        east, north = (axis / 20 for axis in _grid(at))
+        x, y = math.floor(east), math.floor(north)
+        a, b, c, d = (self._heights[(x + i) * 20, (y + j) * 20] for i, j in ((0, 0), (1, 0), (0, 1), (1, 1)))
+        if min(a, b, c, d) < -100:
+            raise KeyError(at)  # the sea, or a gap
+        x_part, y_part = east - x, north - y
+        return (a * (1 - x_part) + b * x_part) * (1 - y_part) + (c * (1 - x_part) + d * x_part) * y_part
+
+    def climb(self, line: list[Point]) -> tuple[float, float]:
+        """Metres up and down along it. It looks every 20 metres, and counts what adds up to 5: less is mostly noise."""
+        up = down = 0.0
+        before = self.height(line[0])
+        for at in [*_every(20, line), line[-1]]:
+            height = self.height(at)
+            if abs(height - before) >= 5:
+                up, down = up + max(0, height - before), down + max(0, before - height)
+                before = height
+        return up, down
+
+
+def _every(step: float, line: list[Point]) -> Iterable[Point]:
+    left = step
+    for a, b in pairwise(line):
+        length = metres(a, b)
+        at = left
+        while at <= length:
+            yield a[0] + (b[0] - a[0]) * at / length, a[1] + (b[1] - a[1]) * at / length
+            at += step
+        left = at - length
+
+
+def _grid(at: Point) -> tuple[float, float]:
+    """Metres east and north in TWD97 / TM2 zone 121 (EPSG:3826), which the terrain model uses."""
+    radius, flat, scale = 6378137.0, 1 / 298.257222101, 0.9999
+    e2 = flat * (2 - flat)
+    ep2 = e2 / (1 - e2)
+    phi, away = math.radians(at[0]), math.radians(at[1] - 121)
+    n = radius / math.sqrt(1 - e2 * math.sin(phi) ** 2)
+    t, c, a = math.tan(phi) ** 2, ep2 * math.cos(phi) ** 2, away * math.cos(phi)
+    m = radius * (
+        (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * phi
+        - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * math.sin(2 * phi)
+        + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * math.sin(4 * phi)
+        - (35 * e2**3 / 3072) * math.sin(6 * phi)
+    )
+    east = a + (1 - t + c) * a**3 / 6 + (5 - 18 * t + t**2 + 72 * c - 58 * ep2) * a**5 / 120
+    north = a**2 / 2 + (5 - t + 9 * c + 4 * c**2) * a**4 / 24
+    north += (61 - 58 * t + t**2 + 600 * c - 330 * ep2) * a**6 / 720
+    return 250_000 + scale * n * east, scale * (m + n * math.tan(phi) * north)
+
+
+def time(length: float, up: float, down: float) -> int:
+    """Minutes, by DIN 33466: 4 km an hour along, 300 m up, 500 m down; of the two times the longer counts in full, and
+    the shorter by half. With ten minutes' rest after each hour, and rounded up to ten."""
+    along, steep = length / 4000 * 60, (up / 300 + down / 500) * 60
+    walk = max(along, steep) + min(along, steep) / 2
+    return 10 * math.ceil((walk + 10 * (walk // 60)) / 10)
+
+
+# ---- The way ----
+
+
+@dataclass
+class Way:
+    length: float
+    line: list[Point]
+    steps: set[frozenset[int]]  # the map's points on it, in pairs
+
+
+def way(url: str, name: str, points: list[Point]) -> Way:
+    """The planner's way through all the points."""
+    where = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
+    options = "overview=full&geometries=geojson&annotations=nodes&continue_straight=false"
+    found = ask(f"{url}/route/v1/foot/{where}?{options}")
+    if off := [points[i] for i, at in enumerate(found["waypoints"]) if at["distance"] > OFF]:
+        raise SystemExit(f"{name}: more than {OFF} m from any path: {off}")
+    route = found["routes"][0]
+    steps = {frozenset(pair) for leg in route["legs"] for pair in pairwise(leg["annotation"]["nodes"])}
+    return Way(route["distance"], [(lat, lon) for lon, lat in route["geometry"]["coordinates"]], steps)
+
+
+ROPE, SHUT, FAINT = "a ladder, a rope or a climb", "closed", "hard to find"
+
+
+def dangers(path: Path) -> dict[frozenset[int], str]:
+    """What the map says against each step of a path."""
+
+    def says(tags: dict[str, str]) -> str:
+        if tags.get("foot", tags.get("access")) in ("no", "private"):
+            return SHUT
+        if tags.get("trail_visibility") in ("intermediate", "bad", "horrible", "no"):
+            return FAINT
+        aids = any(tags.get(key, "no") != "no" for key in ("ladder", "safety_rope", "assisted_trail", "rungs"))
+        climb = tags.get("sac_scale", "hiking") not in ("strolling", "hiking")
+        return ROPE if aids or climb or tags["highway"] == "ladder" else ""
+
+    found = {}
+    ways: Any = osmium.FileProcessor(str(path), osmium.osm.WAY).with_filter(KeyFilter("highway"))
+    for one in ways:
+        if danger := says(dict(one.tags)):
+            found.update({frozenset(pair): danger for pair in pairwise(node.ref for node in one.nodes)})
+    return found
+
+
+# ---- Together ----
+
+
+def named(text: str) -> tuple[str, str]:
+    """The two names in "軍艦岩|Battleship Rock"."""
+    chinese, _, english = text.strip().partition("|")
+    if chinese and not english:
+        raise SystemExit(f"{chinese} has no English name")
+    return chinese, english
+
+
+def points(text: str) -> list[tuple[str, str, float, float]]:
+    found = []
+    for part in text.split(";"):
+        names, latitude, longitude = f" {part.strip()}".rsplit(" ", 2)
+        found.append((*named(names), float(latitude), float(longitude)))
+    return found
+
+
+def end(text: str, start: bool, near: Point, stations: dict[str, Station], buses: Buses) -> End:
+    """A station, or a ride: from the station to the stop at the start, and the other way round at the end."""
+    parts = [part.strip() for part in text.split(">")]
+    station = stations.get(parts[0 if start else -1])
+    if station is None or len(parts) not in (1, 3):
+        raise SystemExit(f"Neither a metro station nor a ride: {text}")
+    name, english = station.name, station.english
+    lines: list[tuple[str, str]] = []
+    every = 0
+    if len(parts) == 1:
+        at = min(station.points, key=lambda part: metres(part, near))
+    else:
+        name, english = named(parts[-1 if start else 0])
+        at, lines, every = buses.ride(parts[1].split(), name, station, start)
+    at = (round(at[0], 5), round(at[1], 5))  # to the metre
+    return End(name, english, at, station.name, station.english, sorted(station.codes), lines, every)
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    fresh = "--fresh" in sys.argv[1:]
+    with TABLE.open(encoding="utf-8-sig", newline="") as file:  # -sig: Excel opens it as it should
+        rows = list(csv.DictReader(file))
+    listed = csv.DictReader(io.StringIO(download(TRAILS, "trails.csv", fresh).read_text(encoding="cp950")))
+    trails = {int(trail["序號"]): trail for trail in listed}
+    buses = Buses(fresh)
+    terrain = Terrain(download(TERRAIN, "terrain.zip", fresh))
+    map_path = download(MAP, "taiwan.osm.pbf", fresh)
+    map_made, found, _ = mapped(map_path, ())
+    stations = {station.name: station for station in found}
+    bad = dangers(map_path)
+
+    hikes: list[dict[str, Any]] = []
+    with planner(fresh) as url:
+        for row in rows:
+            name, numbers = row["name"], [int(number) for number in row["trails"].split()]
+            if missing := set(numbers) - trails.keys():
+                raise SystemExit(f"{name}: the city has no trail {missing}")
+            via = points(row["via"])
+            start = end(row["start"], True, via[0][2:], stations, buses)
+            finish = end(row["end"], False, via[-1][2:], stations, buses)
+            route = way(url, name, [start.at, *(at[2:] for at in via), finish.at])
+            against = {bad[step] for step in route.steps if step in bad}
+            if against - {ROPE} or (against and not row["note"]):
+                raise SystemExit(f"{name}: the map calls a part of it {', '.join(sorted(against))}")
+            up, down = terrain.climb(route.line)
+            hikes.append(
+                {
+                    **{key: row[key] for key in ("id", "name", "english", "why", "why_english")},
+                    "trails": numbers,
+                    "districts": list(dict.fromkeys(trails[number]["行政區"] for number in numbers)),
+                    "start": asdict(start),
+                    "via": via,
+                    "end": asdict(finish),
+                    "metres": round(route.length),
+                    "up": round(up),
+                    "down": round(down),
+                    "minutes": time(route.length, up, down),
+                    **{key: row[key] for key in ("closed", "note", "note_english")},
+                    "notices": row["notices"].split(),
+                    "park": row["park"] == "yes",
+                }
+            )
+            rides = [f"{'/'.join(zh for zh, _ in e.lines)} every {e.every} min" for e in (start, finish) if e.lines]
+            print(
+                f"{name}: {route.length / 1000:.1f} km, up {up:.0f} m, down {down:.0f} m, {hikes[-1]['minutes']} min"
+                f"{'; ' if rides else ''}{', '.join(rides)}{'; it has ' + ROPE if against else ''}"
+            )
+
+    write(
+        OUTPUT,
+        {
+            "made": f"{date.today()}",
+            "licence": "ODbL-1.0",
+            "sources": sources(map_made[:10], (CACHE / "trails.csv").stat().st_mtime),
+            "of": len(trails),
+            "hikes": hikes,
+        },
+    )
+    used = {number for hike in hikes for number in hike["trails"]}
+    print(f"{OUTPUT.relative_to(ROOT)}: {len(hikes)} hikes, with {len(used)} of the city's {len(trails)} trails")
+
+
+def sources(map_made: str, downloaded: float) -> list[dict[str, str]]:
+    licence = "政府資料開放授權條款-第1版"
+    then = f"{date.fromtimestamp(downloaded)}"
+    return [
+        {
+            "name": "臺北市政府工務局大地工程處",
+            "english": "Taipei's Geotechnical Engineering Office",
+            "url": "https://data.gov.tw/dataset/145689",
+            "licence": licence,
+            "date": then,
+        },
+        {
+            "name": "臺北市公共運輸處",
+            "english": "Taipei's Public Transportation Office",
+            "url": "https://data.gov.tw/dataset/129028",
+            "licence": licence,
+            "date": then,
+        },
+        {
+            "name": "內政部地政司",
+            "english": "Ministry of the Interior",
+            "url": "https://data.gov.tw/dataset/178729",
+            "licence": licence,
+            "date": then,
+        },
+        {
+            "name": "© OpenStreetMap contributors",
+            "english": "© OpenStreetMap contributors",
+            "url": "https://www.openstreetmap.org/copyright",
+            "licence": "ODbL-1.0",
+            "date": map_made,
+        },
+    ]
+
+
+if __name__ == "__main__":
+    main()

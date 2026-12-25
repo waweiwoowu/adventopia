@@ -1,11 +1,21 @@
 import logging
+import re
+from dataclasses import replace
+from datetime import timedelta
+from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from random_taiwalk import texts
+from random_taiwalk import draw, texts
 from random_taiwalk.__main__ import Discreet, allowed_chats
+from random_taiwalk.draw import Outing
+from random_taiwalk.hikes import Hike
+from random_taiwalk.hikes import load as load_hikes
+from random_taiwalk.outside import News, Notice
 from random_taiwalk.places import Place, Station, load
+from random_taiwalk.when import Alert
+from tests.weather import MONDAY, forecast
 
 MARKET = Place("1", "士林夜市", "Shilin Night Market", "night market", 3, "臺北市士林區")
 CAFE = Place("2", "A&B <咖啡>", 'A&B "Café"', "house", 2, "臺北市士林區")
@@ -50,6 +60,194 @@ def test_food_is_looked_for_around_the_station(station: str, language: str, word
 
 def test_a_place_is_looked_for_in_its_district() -> None:
     assert query(texts.on_the_map(MARKET)) == "士林夜市 臺北市士林區"
+
+
+# ---- Hikes ----
+
+HIKES = load_hikes()
+RAINY = range(0, 96, 3)
+
+
+def outing(id: str, news: News, hour: int = 9) -> Outing:
+    found = draw.hike([HIKES.hikes[id]], [], MONDAY.replace(hour=hour), news)
+    assert found is not None
+    return found
+
+
+def bare(text: str) -> list[str]:
+    """What people see."""
+    return unescape(re.sub(r"<[^>]+>", "", text)).splitlines()
+
+
+def test_a_hike_in_chinese() -> None:
+    assert bare(texts.hike(outing("junjianyan", News(forecast(), (), ())), "zh")) == [
+        "⛰️ 軍艦岩–丹鳳山",
+        "整片裸露的砂岩，看得到關渡平原和大屯山。",
+        "",
+        "📅 今天 11/2（一）",
+        "🕘 最晚 14:30 起登，天黑前下山（日落 17:13）",
+        "🌧 降雨機率 09–12 10% · 12–15 10% · 15–18 10%",
+        "",
+        "去：🔴 石牌 R19",
+        "走：軍艦岩 → 照明寺 → 丹鳳山 → 中和禪寺登山口",
+        "回：🔴 新北投 R22A",
+        "5.3 公里 · 爬升 220 公尺 · 約 2 小時 10 分，含休息",
+        "",
+        "📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。",
+    ]
+
+
+def test_a_hike_in_english_by_bus_in_the_park_on_another_day() -> None:
+    assert bare(texts.hike(outing("hengling", News(forecast(rain=[33, 36]), (), None), hour=19), "en")) == [
+        "⛰️ Hengling and Banling Trails 橫嶺古道–半嶺步道",
+        "Through a tunnel of bamboo and down to the hot springs on Xingyi Road.",
+        "",
+        "📅 It's too late to be down before dark today, so it's for tomorrow, Tuesday 3 November",
+        "🕘 Start walking by 07:10, to be down by 09:00: after that, rain is likely",
+        "🌧 Chance of rain 06–09 10% · 09–12 80% · 12–15 80% · 15–18 10% (look at the forecast again that day)",
+        "",
+        "Go: 🔴 Jiantan 劍潭 R15 → 🚌 R5 紅5, 260 Shuttle 260區 → Yangmingshan Bus Terminal 陽明山總站 "
+        "· about every 5 min",
+        "Walk: Hengling Old Trail 橫嶺古道 → Hongtan Shrine 紅檀 → Banling Trail 半嶺步道 → Langan Bridge Fude Temple "
+        "欄杆橋頭福德宮",
+        "Back: Xingyi Road Hot Springs 行義路溫泉區 → 🚌 508 Shuttle 508區 → 🔴 Shipai 石牌 R19 · about every 5 min",
+        "3.9 km · 110 m up · about 1 h 50 min with breaks",
+        "",
+        "📋 Nobody checked whether the trail is open: before you go, look at the city's notices (I can't read them "
+        "right now).",
+        "Part of it is in Yangmingshan National Park: look at the park's notices too.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("news", "hour", "chinese", "english"),
+    [
+        (
+            News(forecast(rain=[6, 9]), (), ()),
+            4,
+            "🕘 等雨過，12:00 到 14:40 之間起登，天黑前下山（日落 17:13）",
+            "🕘 Once the rain is over, start walking between 12:00 and 14:40, to be down before dark (sunset 17:13)",
+        ),
+        (
+            News(forecast(storm=[12]), (), ()),
+            4,
+            "🕘 最晚 10:00 起登，12:00 前下山：之後可能有雷雨或大雨",
+            "🕘 Start walking by 10:00, to be down by 12:00: after that, there may be thunder or heavy rain",
+        ),
+        (
+            News(forecast(rain=range(24)), (), ()),
+            9,
+            "📅 今天很可能下雨，所以排在明天 11/3（二）",
+            "📅 Rain is likely today, so it's for tomorrow, Tuesday 3 November",
+        ),
+        (
+            News(forecast(rain=range(48)), (), ()),
+            9,
+            "📅 今明兩天都很可能下雨，所以排在後天 11/4（三）",
+            "📅 Rain is likely today and tomorrow, so it's for Wednesday 4 November",
+        ),
+        (
+            News(forecast(storm=[30]), (), ()),
+            19,
+            "📅 今天來不及在天黑前下山，明天可能有雷雨或大雨，所以排在後天 11/4（三）",
+            "📅 It's too late to be down before dark today, and there may be thunder or heavy rain tomorrow, so it's "
+            "for Wednesday 4 November",
+        ),
+        (
+            News(forecast(rain=RAINY), (), ()),
+            9,
+            "☔ 到後天都很可能下雨（沒有雷雨，也沒有大雨特報）。要去就帶雨具，石階和木棧道會滑。",
+            "☔ Rain is likely until the day after tomorrow (no thunder, and no heavy rain warning). If you go, take "
+            "rain gear: steps and boardwalks get slippery.",
+        ),
+        (
+            News(forecast(), (Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1)),), ()),
+            9,
+            "⚠️ 氣象署：陸上強風特報",
+            "⚠️ Weather office: strong wind advisory 陸上強風特報",
+        ),
+    ],
+)
+def test_the_weather_in_words(news: News, hour: int, chinese: str, english: str) -> None:
+    found = outing("zhongyishan", news, hour)
+    assert chinese in bare(texts.hike(found, "zh"))
+    assert english in bare(texts.hike(found, "en"))
+
+
+def test_a_later_day_links_to_the_forecast_since_it_changes() -> None:
+    found = outing("zhongyishan", News(forecast(), (), ()), hour=19)
+    assert "🌧 降雨機率 06–09 10% · 09–12 10% · 12–15 10% · 15–18 10%（預報會變，當天再看一次）" in bare(
+        texts.hike(found, "zh")
+    )
+    assert '"https://www.cwa.gov.tw/V8/C/W/County/County.html?CID=63"' in texts.hike(found, "zh")
+    assert '"https://www.cwa.gov.tw/V8/E/W/County/County.html?CID=63"' in texts.hike(found, "en")
+
+
+def test_every_reason_has_its_words() -> None:
+    fine = outing("zhongyishan", News(forecast(), (), ()))
+    for language in ("zh", "en"):
+        for why in ("dark", "rain", "storm", "warning", "closed"):
+            later = replace(fine, window=replace(fine.window, day=fine.today + timedelta(days=1)), skipped=(why,))
+            assert "📅" in texts.hike(later, language)
+        for before in ("dark", "rain", "storm", "warning"):
+            assert "🕘" in texts.hike(replace(fine, window=replace(fine.window, before=before)), language)
+
+
+def test_a_note_and_an_older_notice() -> None:
+    old = Notice("金面山 <施工>", "金面山步道", "https://www.geo.gov.taipei/x?n=1&s=2", MONDAY - timedelta(days=20))
+    found = texts.hike(outing("jinmianshan", News(forecast(), (), (old,))), "zh")
+    lines = bare(found)
+    assert "⚠️ 接近山頂要手腳並用爬大石頭，有一小段繩索，雨後很滑。" in lines
+    assert lines[-1] == "📋 步道是否開放沒有查，出發前請看大地處的公告。10/13 有一則提到這裡：金面山 <施工>"
+    assert '<a href="https://www.geo.gov.taipei/x?n=1&amp;s=2">金面山 &lt;施工&gt;</a>' in found
+    elsewhere = replace(old, link="https://example.com/")
+    assert "example.com" not in texts.hike(outing("jinmianshan", News(forecast(), (), (elsewhere,))), "zh")
+
+
+def test_each_hike_fits_in_a_message_and_never_says_that_it_is_open() -> None:
+    for hike in HIKES.hikes.values():
+        found = outing_of(replace(hike, closed=None))
+        for language, unchecked in (("zh", "步道是否開放沒有查"), ("en", "Nobody checked whether the trail is open")):
+            text = texts.hike(found, language)
+            assert len(text) < 4096 and unchecked in text and hike.name in text
+            assert ("ymsnp.gov.tw" in text) == hike.park
+            for stop in hike.via:
+                assert not stop.name or f"query={stop.at[0]}%2C{stop.at[1]}" in text, stop.name
+
+
+def outing_of(hike: Hike) -> Outing:
+    found = draw.hike([hike], [], MONDAY.replace(hour=5), News(forecast(), (), ()))
+    assert found is not None
+    return found
+
+
+def test_the_links_to_the_start_and_the_route() -> None:
+    for hike in HIKES.hikes.values():
+        url = urlsplit(texts.way_there(hike))
+        assert (url.netloc, url.path) == ("www.google.com", "/maps/dir/")
+        at = f"{hike.start.at[0]},{hike.start.at[1]}"
+        assert parse_qs(url.query) == {"api": ["1"], "destination": [at], "travelmode": ["transit"]}
+
+        view, way, profile = urlsplit(texts.route(hike)).fragment.split("&")
+        points = [tuple(map(float, point.split(",")))[::-1] for point in way.removeprefix("lonlats=").split(";")]
+        assert points == [hike.start.at, *(stop.at for stop in hike.via), hike.end.at]
+        zoom, lat, lon, _ = view.removeprefix("map=").split("/")
+        wide = 256 * 2 ** int(zoom) / 360  # pixels for a degree
+        assert all(abs(point[1] - float(lon)) * wide <= 151 for point in points), hike.name
+        assert all(abs(point[0] - float(lat)) * wide / 0.905 <= 226 for point in points), hike.name
+        assert profile == "profile=shortest"
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_the_help_credits_each_source_once(language: str) -> None:
+    help = texts.about(load(), HIKES, language)
+    links = re.findall(r'href="([^"]+)"', help)
+    assert len(set(links)) == len(links) == 6 and "OSRM" in help
+    assert {"https://data.gov.tw/dataset/7777", "https://opendata.cwa.gov.tw"} < set(links)
+    assert all(number in help for number in ("155", "89", "154", "61", "26", "20", "10"))
+
+
+# ---- The settings ----
 
 
 @pytest.mark.parametrize(

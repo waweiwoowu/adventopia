@@ -479,6 +479,7 @@ name = "random-taiwalk"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "python-telegram-bot" },
 ]
 
@@ -491,7 +492,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "python-telegram-bot", specifier = ">=22.8" }]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "python-telegram-bot", specifier = ">=22.8" },
+]
 
 [package.metadata.requires-dev]
 dev = [

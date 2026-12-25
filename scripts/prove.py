@@ -1,10 +1,12 @@
-"""Proves that the bot does what docs/brief.md asks: 1,000 draws, strangers, a restart, and no data sources.
+"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes in all weathers, strangers, restarts, and
+no data sources.
 
     uv run --no-sync python scripts/prove.py
 
-It builds the image and starts it as staging does, on a Docker network with no way out. A stand-in for Telegram (this
-same file, in a second container) writes and taps as people would, and checks every answer against places.json. It
-needs Docker, no token, and under a minute once the image's base is there. It exits with 1 if anything is wrong."""
+It builds the image and starts it as staging does, on a Docker network with no way out. A stand-in for Telegram, the
+weather office and the city's notices (this same file, in a second container) writes and taps as people would, and
+checks every answer against places.json and hikes.json. It needs Docker, no token, and under a minute once the image's
+base is there. It exits with 1 if anything is wrong."""
 
 import contextlib
 import html
@@ -19,6 +21,8 @@ import traceback
 import uuid
 from collections import Counter, deque
 from collections.abc import Callable
+from datetime import date, datetime, timedelta, timezone
+from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -28,6 +32,7 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "123456:proof-of-the-first-piece"
 DRAWS, REMEMBERED = 1000, 20
+HIKES, HIKES_REMEMBERED = 750, 10
 
 ANNA, BEN, CARO = 1001, 1002, 1003  # on the list, each in a private chat with the bot
 GROUP, OTHER_GROUP = -1001234567890, -2002  # and two groups, everyone in them
@@ -67,6 +72,8 @@ def outside() -> int:
             "TELEGRAM_BOT_TOKEN": TOKEN,
             "TELEGRAM_ALLOWED_CHAT_IDS": ", ".join(map(str, ALLOWED)),
             "TELEGRAM_API_URL": "http://telegram:8081",
+            "WEATHER_URL": "http://telegram:8081",
+            "NOTICES_URL": "http://telegram:8081/notices",
         }
         as_staging = ["--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "-v", f"{name}:/data", "--network", name]
         environment = [part for key, value in settings.items() for part in ("-e", f"{key}={value}")]
@@ -76,8 +83,7 @@ def outside() -> int:
             if line.startswith("RESTART"):
                 docker("restart", bot)
             elif line.startswith("DONE"):  # before the stand-in goes, which the bot would log as an error
-                health = docker("inspect", "-f", "{{.State.Health.Status}}", bot).strip()
-                return look_at_the_log(docker("logs", bot), health)
+                return look_at_the_log(docker("logs", bot), health(bot))
             else:
                 print(line, end="", flush=True)
         print(f"\nThe bot's log:\n{docker('logs', '--tail', '40', bot, check=False)}")
@@ -90,6 +96,16 @@ def outside() -> int:
         print(f"\n{time.monotonic() - started:.0f} s in all")
 
 
+def health(container: str) -> str:
+    """What its health check says, once it says something: after a restart that takes a second or two."""
+    for _ in range(40):
+        status = docker("inspect", "-f", "{{.State.Health.Status}}", container).strip()
+        if status != "starting":
+            break
+        time.sleep(0.5)
+    return status
+
+
 def look_at_the_log(log: str, health: str) -> int:
     named = [int(chat) for chat in re.findall(r"No answer to chat (-?\d+)", log)]
     runs = log.count("Application started")
@@ -98,7 +114,7 @@ def look_at_the_log(log: str, health: str) -> int:
         "no token in it": TOKEN not in log,
         "each stranger named once a run": Counter(named) == {STRANGER: 1, STRANGE_GROUP: 1},
         "no errors": "ERROR" not in log and "Traceback" not in log,
-        "one restart": runs == 2,
+        "three restarts": runs == 4,
     }
     wrong = [what for what, true in fine.items() if not true]
     if wrong:
@@ -207,10 +223,71 @@ def who(person: int) -> dict[str, Any]:
     return {"id": person, "is_bot": False, "first_name": "Someone", **language}
 
 
-def serve(telegram: Telegram) -> None:
+# ---- Inside: the stand-in for the weather office and the city's notices ----
+
+TAIPEI = timezone(timedelta(hours=8))
+FINE, STORM, TYPHOON, DOWN = "fine", "storm", "typhoon", "down"
+NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
+OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
+
+
+class Outdoors:
+    """opendata.cwa.gov.tw's files and the feed of www.geo.gov.taipei, in the weather that `sky` says. In a STORM it
+    thunders all of today, and tomorrow from noon on. In a TYPHOON there's a warning until the fourth day."""
+
+    def __init__(self) -> None:
+        self.sky = FINE
+
+    def answer(self, path: str) -> bytes:
+        if self.sky == DOWN:
+            return b""
+        now = datetime.now(TAIPEI)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if path == "/Forecast/F-D0047-061.json":
+            return json.dumps(self._forecast(now, midnight)).encode()
+        if path == "/Warning/W-C0033-001.json":
+            until = {"startTime": midnight.isoformat(), "endTime": (midnight + timedelta(days=4)).isoformat()}
+            typhoon = {"info": {"phenomena": "陸上颱風", "significance": "警報"}, "validTime": until}
+            here = {"hazards": typhoon} if self.sky == TYPHOON else None
+            return json.dumps(
+                {"cwaopendata": {"dataset": {"location": [{"locationName": "臺北市", "hazardConditions": here}]}}}
+            ).encode()
+        assert path == "/notices", path
+        items = "".join(
+            f"<item><title>{html.escape(title)}</title><link>https://www.geo.gov.taipei/News_Content.aspx</link>"
+            f"<description>{html.escape(title)}</description>"
+            f"<pubDate>{format_datetime(now - timedelta(days=days))}</pubDate></item>"
+            for title, days in ((NEW_NOTICE, 2), (OLD_NOTICE, 21))
+        )
+        return f'<?xml version="1.0" encoding="utf-8"?><rss><channel>{items}</channel></rss>'.encode()
+
+    def _forecast(self, now: datetime, midnight: datetime) -> dict[str, Any]:
+        rain, weather = [], []
+        for hour in range(0, 96, 3):
+            start = midnight + timedelta(hours=hour)
+            slot = {"StartTime": start.isoformat(), "EndTime": (start + timedelta(hours=3)).isoformat()}
+            storm = self.sky == STORM and (hour < 24 or 36 <= hour < 48)
+            rain.append({**slot, "ElementValue": {"ProbabilityOfPrecipitation": "60" if storm else "10"}})
+            weather.append({**slot, "ElementValue": {"Weather": "短暫陣雨或雷雨" if storm else "多雲"}})
+        elements = [{"ElementName": "3小時降雨機率", "Time": rain}, {"ElementName": "天氣現象", "Time": weather}]
+        hikes = json.loads(files("random_taiwalk").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
+        districts = {district for hike in hikes for district in hike["districts"]}
+        places = [{"LocationName": district, "WeatherElement": elements} for district in districts]
+        dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": {"Location": places}}
+        return {"cwaopendata": {"Dataset": dataset}}
+
+
+def serve(telegram: Telegram, outdoors: Outdoors) -> None:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         disable_nagle_algorithm = True
+
+        def do_GET(self) -> None:
+            body = outdoors.answer(self.path)
+            self.send_response(200 if body else 503)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self) -> None:
             body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
@@ -242,39 +319,59 @@ SAYS = {  # in Chinese, and in English
     "zh": ("🎲 再抽一站", "🔄 換別的景點", "🍜 附近吃什麼", "營業時間沒有查，出發前請看 Google 地圖。"),
     "en": ("🎲 Another station", "🔄 Other places", "🍜 Food nearby", "Opening hours aren't checked"),
 }
+SAYS_OF_HIKES = {
+    "zh": (["🎲 再抽一座山", "🗺 看路線", "🚇 怎麼去"], "步道是否開放沒有查", ("今天 ", "明天 ")),
+    "en": (["🎲 Another hike", "🗺 The route", "🚇 Getting there"], "Nobody checked whether", ("Today, ", "tomorrow, ")),
+}
 
 
 class Proof:
-    def __init__(self, telegram: Telegram) -> None:
-        self.telegram = telegram
+    def __init__(self, telegram: Telegram, outdoors: Outdoors) -> None:
+        self.telegram, self.outdoors = telegram, outdoors
         data = json.loads(files("random_taiwalk").joinpath("places.json").read_text(encoding="utf-8"))
         self.stations: dict[str, Any] = {station["name"]: station for station in data["stations"]}
         self.places = {place["id"]: place for place in data["places"]}
         self.closed = {name for _, name in data["closed"]}
-        self.recent = {chat: deque[str](maxlen=REMEMBERED) for chat in ALLOWED}
-        self.last: dict[int, int] = {}  # each chat's last draw
+        hikes = json.loads(files("random_taiwalk").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
+        self.hikes = {hike["name"]: hike for hike in hikes}
+        self.shut = {hike["name"] for hike in hikes if hike["closed"] > f"{self.today()}"}  # tomorrow too
+        self.named = {hike["name"] for hike in hikes if any(word in NEW_NOTICE for word in hike["notices"])}
+        assert len(self.named) == 2, self.named
+
+        self.recent = {
+            "/draw": {chat: deque[str](maxlen=REMEMBERED) for chat in ALLOWED},
+            "/hike": {chat: deque[str](maxlen=HIKES_REMEMBERED) for chat in ALLOWED},
+        }
+        self.last: dict[tuple[str, int], int] = {}  # each chat's last station and last hike
         self.language = {ANNA: "zh", BEN: "en", CARO: "zh"}
         self.seen_stations: Counter[str] = Counter()
         self.seen_places: Counter[str] = Counter()
+        self.seen_hikes: Counter[str] = Counter()
+        self.days: Counter[int] = Counter()  # how far ahead the hikes were
 
-    def draws(self, times: int) -> None:
-        """In every chat by turns: tapped on the chat's last draw, or typed. In a group, by one after the other."""
+    @staticmethod
+    def today() -> date:
+        return datetime.now(TAIPEI).date()
+
+    def draws(self, times: int, command: str = "/draw") -> None:
+        """In every chat by turns: tapped on the chat's last one, or typed. In a group, by one after the other."""
+        check, seen = (self.check, self.seen_stations) if command == "/draw" else (self.check_hike, self.seen_hikes)
         for i in range(times // len(ALLOWED)):
             before, asked = len(self.telegram.sent), {}
             for chat in ALLOWED:
                 asked[chat] = person = chat if chat > 0 else (ANNA, BEN, CARO)[i % 3]
-                if i % 2 == 0 and chat in self.last:
-                    self.telegram.tap(chat, person, self.last[chat], "d")
+                if i % 2 == 0 and (command, chat) in self.last:
+                    self.telegram.tap(chat, person, self.last[command, chat], command[1])
                 else:
-                    self.telegram.write(chat, person, "/draw@proof_bot" if chat < 0 else "/draw")
+                    self.telegram.write(chat, person, f"{command}@proof_bot" if chat < 0 else command)
             self.telegram.wait("the draws", lambda n=before: len(self.telegram.sent) >= n + len(ALLOWED))  # type: ignore[misc]
             for number in range(before + 1, before + len(ALLOWED) + 1):
                 chat = self.telegram.sent[number]["chat"]
-                station = self.check(number, self.language[asked[chat]])
-                assert station not in self.recent[chat], f"{station} again, within {REMEMBERED} draws, in {chat}"
-                self.recent[chat].append(station)
-                self.seen_stations[station] += 1
-                self.last[chat] = number
+                drawn, recent = check(number, self.language[asked[chat]]), self.recent[command][chat]
+                assert drawn not in recent, f"{drawn} again, within {recent.maxlen} draws, in {chat}"
+                recent.append(drawn)
+                seen[drawn] += 1
+                self.last[command, chat] = number
 
     def check(self, number: int, language: str) -> str:
         """That a draw says what it should. Gives the station."""
@@ -306,6 +403,51 @@ class Proof:
         assert buttons[food]["url"].startswith("https://www.google.com/maps/search/?api=1&query="), buttons[food]
         return name
 
+    def check_hike(self, number: int, language: str) -> str:
+        """That a hike's message is true to hikes.json, the weather and the clock. Gives its name."""
+        message = self.telegram.sent[number]
+        lines: list[str] = message["text"].splitlines()
+        buttons, unchecked, days = SAYS_OF_HIKES[language]
+        hike = next(hike for hike in self.hikes.values() if lines[0].endswith(f" {hike['name']}"))
+        name: str = hike["name"]
+        assert lines[0] == f"⛰️ {name}" if language == "zh" else lines[0] == f"⛰️ {hike['english']} {name}", lines[0]
+        assert name not in self.named, f"{name} is in a new notice"
+        trail = next(line for line in lines if line.startswith("📋"))
+        assert unchecked in trail and (OLD_NOTICE in trail) == (name == "虎山"), trail
+
+        when = next(line for line in lines if line.startswith("📅"))
+        dates = [self.today() + timedelta(days=ahead) for ahead in range(2)]
+        dates_said = [f"{d.month}/{d.day}（" if language == "zh" else f"{d:%A} {d.day} {d:%B}" for d in dates]
+        ahead = [f"{word}{said}" in when for word, said in zip(days, dates_said, strict=True)].index(True)
+        assert hike["closed"] < f"{dates[ahead]}", f"{name} is closed until {hike['closed']}"
+        clocks = next(line for line in lines if line.startswith("🕘"))
+        *_, start, limit = (int(h) * 60 + int(m) for h, m in re.findall(r"(\d\d):(\d\d)", clocks))
+        done = start + hike["minutes"]
+        if self.outdoors.sky == STORM:
+            assert (ahead, limit) == (1, 12 * 60) and done <= limit, (when, clocks)
+        else:
+            now = datetime.now(TAIPEI)
+            assert ("日落" in clocks or "sunset" in clocks) and done <= limit - 30, clocks
+            assert ahead == 1 or start >= now.hour * 60 + now.minute + 58, (clocks, now)  # an hour, when it was drawn
+        self.days[ahead] += 1
+
+        pins = [f"query={latitude}%2C{longitude}" for stop, _, latitude, longitude in hike["via"] if stop]
+        assert all(pin in message["html"] for pin in pins), message["html"]
+        assert list(message["buttons"]) == buttons, list(message["buttons"])
+        route, there = (message["buttons"][button]["url"] for button in buttons[1:])
+        points = [hike["start"]["at"], *(stop[2:] for stop in hike["via"]), hike["end"]["at"]]
+        assert route.startswith("https://brouter.de/brouter-web/#map="), route
+        assert f"&lonlats={';'.join(f'{lon},{lat}' for lat, lon in points)}&" in route, route
+        assert there.startswith("https://www.google.com/maps/dir/?api=1&destination="), there
+        return name
+
+    def no_hike(self, chinese: str, english: str) -> None:
+        """What the bot says when it draws none. The answer has a button to try again, and one for a station."""
+        for person, words in ((ANNA, chinese), (BEN, english)):
+            answer = self.ask(person, person, "/hike")
+            assert answer["text"].startswith(words), answer["text"]
+            assert [button["callback_data"] for button in answer["buttons"].values()] == ["h", "d"], answer["buttons"]
+
     def names(self, number: int) -> list[str]:
         return re.findall(r'<a href="[^"]+">([^<]+)</a>', self.telegram.sent[number]["html"])
 
@@ -326,7 +468,8 @@ class Proof:
     def a_long_one(self, chat: int) -> int:
         """The chat's newest draw that has more places than fit in one message."""
         numbers = [n for n, message in self.telegram.sent.items() if message["chat"] == chat]
-        return next(n for n in reversed(numbers) if len(self.telegram.sent[n]["buttons"]) == 3)
+        others = SAYS[self.language[chat]][1]
+        return next(n for n in reversed(numbers) if others in self.telegram.sent[n]["buttons"])
 
     def ask(self, chat: int, person: int, text: str) -> dict[str, Any]:
         before = len(self.telegram.sent)
@@ -338,12 +481,12 @@ class Proof:
         """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
         so once the draws are there, it has seen the rest."""
         sent = len(self.telegram.sent)
-        writes = [(STRANGER, STRANGER, text) for text in ("/start", "/draw", "/lang", "hello")]
+        writes = [(STRANGER, STRANGER, text) for text in ("/start", "/draw", "/hike", "/lang", "hello")]
         writes.append((STRANGE_GROUP, ANNA, "/draw"))  # not even a friend, in a group that isn't on the list
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
-        buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
+        buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b] + ["h"]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -351,50 +494,84 @@ class Proof:
         assert not taps & self.telegram.answered, "a stranger's tap was answered"
         return len(writes) + len(taps)
 
+    def restart(self, sky: str) -> None:
+        """The bot starts again, in other weather."""
+        self.outdoors.sky = sky
+        runs = self.telegram.calls["getMe"]
+        print("RESTART", flush=True)
+        self.telegram.wait("the restart", lambda: self.telegram.calls["getMe"] > runs, 60)
+        polls = self.telegram.calls["getUpdates"]
+        self.telegram.wait("the bot, after its restart", lambda: self.telegram.calls["getUpdates"] > polls, 60)
+        self.telegram.old = len(self.telegram.sent)
+
     def run(self) -> None:
         telegram = self.telegram
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
-        assert telegram.commands == {"": ["draw", "lang", "start"], "zh": ["draw", "lang", "start"]}, telegram.commands
+        commands = ["draw", "hike", "lang", "start"]
+        assert telegram.commands == {"": commands, "zh": commands}, telegram.commands
 
         started = time.monotonic()
         self.draws(DRAWS // 2)
+        half = time.monotonic() - started
+        self.draws(HIKES // 3, "/hike")
+        fine = dict(self.days)
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
+        for person, words in ((ANNA, "🎲 大台北 155 個"), (BEN, "🎲 Greater Taipei has 155")):
+            help = self.ask(person, person, "/start")
+            assert help["text"].startswith(words), help["text"]
+            assert [button["callback_data"] for button in help["buttons"].values()] == ["d", "h"], help["buttons"]
+            assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
+            assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("好")
         self.language[BEN] = "zh"
-        for person, words in ((ANNA, "大台北 155 個"), (CARO, "大台北 155 個")):
-            help = self.ask(person, person, "/start")
-            assert help["text"].startswith(words) and list(help["buttons"]) == ["🎲 抽一站"], help["text"]
-            assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
-        half = time.monotonic() - started
 
-        runs = telegram.calls["getMe"]
-        print("RESTART", flush=True)
-        telegram.wait("the restart", lambda: telegram.calls["getMe"] > runs, 60)
-        polls = telegram.calls["getUpdates"]
-        telegram.wait("the bot, after its restart", lambda: telegram.calls["getUpdates"] > polls, 60)
-        telegram.old = len(telegram.sent)
+        self.restart(STORM)
         started = time.monotonic()
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
-        self.draws(DRAWS // 2 - len(ALLOWED))  # which also checks that Ben's Chinese and the last stations are kept
-        others = self.strangers()  # with the last draws
+        self.draws(DRAWS // 2 - 2 * len(ALLOWED))  # which also checks that Ben's Chinese and the last ones are kept
+        half += time.monotonic() - started
+        others = self.strangers()  # with five more draws
+        assert self.ask(BEN, BEN, "/lang")["text"].startswith("OK")
+        self.language[BEN] = "en"
+        self.seen_hikes.clear()
+        self.draws(HIKES * 2 // 3, "/hike")
+
+        self.restart(TYPHOON)
+        self.no_hike("到後天都沒有合適的山", "No hike will do")
+        self.restart(DOWN)
+        self.no_hike("現在讀不到氣象署的預報", "I can't read the weather office's forecast")
+        self.draws(len(ALLOWED))
 
         draws, places = sum(self.seen_stations.values()), len(self.seen_places)
-        assert draws == DRAWS and telegram.calls["sendMessage"] == DRAWS + 3, telegram.calls
-        report("1,000 draws", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED} stations")
-        report("Stations", f"{len(self.seen_stations)} of the {len(self.stations)} came up")
+        assert draws == DRAWS and sum(self.days.values()) == HIKES, (draws, self.days)
+        assert telegram.calls["sendMessage"] == DRAWS + HIKES + 8, telegram.calls
+        open_ = self.hikes.keys() - self.shut - self.named
+        assert self.seen_hikes.keys() == open_, f"never drawn: {open_ - self.seen_hikes.keys()}"
+        report("1,000 stations", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED}")
+        report("Which", f"{len(self.seen_stations)} of the {len(self.stations)} came up")
         report("Places", f"{places} of the {len(self.places)} came up, all within 15 minutes on foot")
         report(
             "Closed",
             f"none of the {len(self.closed)} that the sources mark as closed: {'、'.join(sorted(self.closed))}",
         )
         report("Other places", "each place of a station comes once, in the same message")
+        report(
+            f"{HIKES} hikes",
+            f"none repeated one of its chat's last {HIKES_REMEMBERED}; all {len(open_)} open ones came up",
+        )
+        report("In fine weather", f"{fine.get(0, 0)} for today and {fine.get(1, 0)} for tomorrow, all down before dark")
+        report("In storms", "thunder today and tomorrow noon: each hike is for tomorrow, and down by noon")
+        report("In a typhoon", "no hike, and none while the forecast can't be read; stations still come up")
+        report(
+            "Closed trails", f"never {'、'.join(sorted(self.shut | self.named))}; each message says that nobody checked"
+        )
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
         report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
-        report("A restart", "halfway: it kept the last stations and the languages; buttons on old messages still work")
-        report("No data sources", "the bot's network had no way out")
-        report("Speed", f"{(half + time.monotonic() - started) / DRAWS * 1000:.0f} ms a draw")
+        report("Three restarts", "it kept the last stations, hikes and languages; buttons on old messages still work")
+        report("No way out", "the bot's network reached only the stand-ins")
+        report("Speed", f"{half / (DRAWS - 2 * len(ALLOWED)) * 1000:.0f} ms a station")
 
 
 def no_way_out() -> bool:
@@ -408,11 +585,11 @@ def no_way_out() -> bool:
 
 
 def inside() -> int:
-    telegram = Telegram()
-    serve(telegram)
+    telegram, outdoors = Telegram(), Outdoors()
+    serve(telegram, outdoors)
     try:
         assert no_way_out(), "the bot's network reaches the internet"
-        Proof(telegram).run()
+        Proof(telegram, outdoors).run()
     except AssertionError, KeyError, StopIteration:
         print("WRONG\n" + traceback.format_exc(), flush=True)
         return 1
