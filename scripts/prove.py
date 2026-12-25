@@ -255,7 +255,7 @@ TAIPEI = timezone(timedelta(hours=8))
 FINE, STORM, TYPHOON, DOWN = "fine", "storm", "typhoon", "down"
 NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
 OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
-PARKS_NEW_NOTICE = "龍鳳谷親水公園暫停開放"  # the same in the national park, whose words for a hike are others
+PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, whose words for a hike are others
 PARKS_OLD_NOTICE = "坪頂古圳步道 <修繕>"
 PARKS_OTHERS = "竹子湖的故事館閉館"  # a museum: the hike of that name comes up, without the notice
 PARK_PAGE = "https://www.ymsnp.gov.tw/ch/titlelist/news"
@@ -297,7 +297,7 @@ class Outdoors:
     def _park(self, now: datetime) -> list[dict[str, Any]]:
         """Its notices, and how many days ago each went up, and came down. The page shows only the first three."""
         rows = [(PARKS_NEW_NOTICE, 2, None), (PARKS_OLD_NOTICE, 21, -30), (PARKS_OTHERS, 1, None)]
-        rows += [("中正山步道封閉", 3, 1), ("橫嶺古道封閉", -1, None)]
+        rows += [("頂湖海芋步道封閉", 3, 1), ("橫嶺古道封閉", -1, None)]
 
         def at(days: int | None) -> str | None:
             return None if days is None else f"{now.astimezone(UTC) - timedelta(days=days):%Y-%m-%dT%H:%M:%S.000Z}"
@@ -730,7 +730,7 @@ class Proof:
         self.draws(DRAWS // 2)
         half = time.monotonic() - started
         self.draws(HIKES // 3, "/hike")
-        fine, park = dict(self.days), {name for name, hike in self.hikes.items() if hike["park"]}
+        fine, park = dict(self.days), {name for name, hike in self.hikes.items() if hike["park"]} - self.shut
         assert park & self.seen_hikes.keys() == park - self.named_by_the_park, "not each open one in the park came up"
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
@@ -796,7 +796,7 @@ class Proof:
         report(
             "The park",
             f"never {'、'.join(self.named_by_the_park)}, which its notice names; when it didn't answer, its "
-            f"{len(park)} hikes came up, and each message said so",
+            f"{len(park)} open hikes came up, and each message said so",
         )
         report(
             "Not for us",

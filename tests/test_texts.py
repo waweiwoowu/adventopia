@@ -222,19 +222,19 @@ def test_a_note_and_an_older_notice() -> None:
 
 def test_what_the_parks_notices_say() -> None:
     page = "https://www.ymsnp.gov.tw/ch/titlelist/news"
-    old = Notice("龍鳳谷 <施工>", "", f"{page}/4753", MONDAY - timedelta(days=20))
+    old = Notice("橫嶺古道 <施工>", "", f"{page}/4753", MONDAY - timedelta(days=20))
     chinese = "有一段在陽明山國家公園，也請看園方的公告"
     english = "Part of it is in Yangmingshan National Park: look at the park's notices too"
     for park, zh, en in (
         ((), "（近半年的沒提到這些步道）。", " (those of the last six months don't mention these trails)."),
         (None, "（我現在讀不到）。", " (I can't read them right now)."),
-        ((old,), "。10/13 有一則提到這裡：龍鳳谷 <施工>", ". One of 13 Oct mentions it: 龍鳳谷 <施工>"),
+        ((old,), "。10/13 有一則提到這裡：橫嶺古道 <施工>", ". One of 13 Oct mentions it: 橫嶺古道 <施工>"),
     ):
-        found = outing("yangfeng", News(forecast(), (), (), park))
+        found = outing("hengling", News(forecast(), (), (), park))
         for language, line in (("zh", chinese + zh), ("en", english + en)):
             text = texts.hike(found, language)
             assert bare(text)[-1] == line and f'<a href="{page}">' in text
-            assert (f'<a href="{page}/4753">龍鳳谷 &lt;施工&gt;</a>' in text) == (park == (old,))
+            assert (f'<a href="{page}/4753">橫嶺古道 &lt;施工&gt;</a>' in text) == (park == (old,))
 
 
 def test_each_hike_fits_in_a_message_and_never_says_that_it_is_open() -> None:

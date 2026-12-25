@@ -71,5 +71,6 @@ def test_no_name_is_there_twice() -> None:
         assert len(set(names)) == len(names)
 
 
-def test_the_long_closure() -> None:
-    assert HIKES.hikes["xiangshan"].closed == date(2027, 4, 13)
+def test_the_long_closures() -> None:
+    closed = {hike.id: hike.closed for hike in HIKES.hikes.values() if hike.closed}
+    assert closed == {"xiangshan": date(2027, 4, 13), "yangfeng": date(2027, 2, 28)}
