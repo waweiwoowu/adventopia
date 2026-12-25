@@ -4,6 +4,8 @@
 name: Fresh data
 
 on:
+  push: # throwaway
+    branches: [try-data-green]
   schedule:
     - cron: "23 9 1 * *" # not on the hour, when GitHub is busiest
       timezone: Asia/Taipei
