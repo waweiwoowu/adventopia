@@ -39,6 +39,7 @@ ANNA, BEN, CARO = 1001, 1002, 1003  # on the list, each in a private chat with t
 GROUP, OTHER_GROUP = -1001234567890, -2002  # and two groups, everyone in them
 ALLOWED = (ANNA, BEN, CARO, GROUP, OTHER_GROUP)
 NO_PICTURES = OTHER_GROUP  # it forbids them
+SLOW = 6  # seconds until the answer to the first picture: the bot's library waits 5 for any other
 STRANGER, STRANGE_GROUP = 6666, -7777
 TELEGRAMS = {ANNA: "zh-hant", BEN: "en", CARO: None, STRANGER: "zh-hant"}  # the language of each one's Telegram
 
@@ -146,6 +147,9 @@ class Telegram:
         self.old = 0
         self.calls: Counter[str] = Counter()
         self.pictures: dict[int, bytes] = {}  # those without a text, by chat, until the text comes in the next message
+        self.files: dict[str, bytes] = {}  # the pictures it got, by the name that it gave each
+        self.uploads: Counter[bytes] = Counter()  # how often it got each
+        self.lost = 0  # the chat of the one that never got through
         self.answered: dict[str, str] = {}  # taps, and what the bot said to each
         self.commands: dict[str, list[str]] = {}
 
@@ -176,11 +180,23 @@ class Telegram:
                 chat = int(given["chat_id"])
                 if chat == NO_PICTURES:
                     raise Refused("not enough rights to send photos to the chat")
-                assert picture.startswith(b"\xff\xd8") and len(picture) < 10 * 2**20, "not a JPEG that Telegram takes"
+                if not picture:
+                    if given["photo"] not in self.files:
+                        raise Refused("wrong file identifier/HTTP URL specified")
+                    picture, file = self.files[given["photo"]], given["photo"]
+                else:
+                    assert picture.startswith(b"\xff\xd8") and len(picture) < 10 * 2**20, "not a JPEG for Telegram"
+                    if self.uploads.total() == 1 and not self.lost:
+                        self.lost = chat
+                        raise Lost
+                    self.uploads[picture] += 1
+                    file = f"file-{self.uploads.total()}"
+                    self.files[file] = picture
+                size = {"file_id": file, "file_unique_id": file, "width": 1024, "height": 1280}
                 if "caption" not in given:
                     assert "reply_markup" not in given and chat not in self.pictures
                     self.pictures[chat] = picture
-                    return {"message_id": 10**7, "date": 1_798_000_000, "chat": chat_of(chat)}
+                    return {"message_id": 10**7, "date": 1_798_000_000, "chat": chat_of(chat), "photo": [size]}
             if method in ("sendMessage", "sendPhoto", "editMessageText", "editMessageReplyMarkup"):
                 number = len(self.sent) + 1 if method.startswith("send") else int(given["message_id"])
                 if method == "editMessageReplyMarkup":
@@ -191,6 +207,8 @@ class Telegram:
                     message = as_telegram_takes_it(given, "text", 4096)
                     if method == "sendMessage" and (before := self.pictures.pop(message["chat"], None)):
                         message |= {"picture": before, "apart": True}
+                    elif method == "sendMessage" and message["chat"] == self.lost:
+                        message["lost"], self.lost = True, -1
                 if message == self.sent.get(number):
                     raise Refused(
                         "message is not modified: specified new message content and reply markup are exactly the same"
@@ -198,7 +216,8 @@ class Telegram:
                 self.sent[number] = message
                 self.changed.notify_all()
                 chat = int(given["chat_id"])
-                return {"message_id": number, "date": 1_798_000_000, "chat": chat_of(chat), "text": "x"}
+                shown = {"photo": [size]} if method == "sendPhoto" else {"text": "x"}
+                return {"message_id": number, "date": 1_798_000_000, "chat": chat_of(chat), **shown}
         raise AssertionError(f"the bot called {method}, which this stand-in doesn't know")
 
     def write(self, chat: int, person: int, text: str) -> None:
@@ -226,9 +245,13 @@ class Telegram:
                 raise AssertionError(f"waited {seconds:.0f} s for {what}")
 
 
+class Lost(Exception):
+    """The connection breaks, and no answer comes."""
+
+
 class Refused(Exception):
-    """What Telegram also says when nothing is wrong: to an edit that changes nothing, or a picture in a group that
-    forbids them."""
+    """What Telegram also says when nothing is wrong: to an edit that changes nothing, a picture in a group that
+    forbids them, or one that it no longer has."""
 
 
 def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[str, Any]:
@@ -374,6 +397,11 @@ def serve(telegram: Telegram, outdoors: Outdoors) -> None:
             try:
                 given, picture = form(self.headers.get("Content-Type", ""), body)
                 status, answer = 200, {"ok": True, "result": telegram.answer(method, given, picture)}
+                if picture and telegram.uploads.total() == 1:
+                    time.sleep(SLOW)
+            except Lost:
+                self.close_connection = True
+                return
             except Exception as wrong:
                 status, answer = 400, {"ok": False, "error_code": 400, "description": f"Bad Request: {wrong}"}
                 if not isinstance(wrong, Refused):
@@ -549,6 +577,8 @@ class Proof:
         if message["chat"] == NO_PICTURES:
             assert "picture" not in message, f"a picture in {NO_PICTURES}"
             self.maps["none"] += 1
+        elif message.get("lost"):
+            self.maps["lost"] += 1
         else:
             drawn = files("adventopia").joinpath("maps", f"{hike['id']}.jpg").read_bytes()
             assert message["picture"] == drawn, f"not the map of {name}"
@@ -791,6 +821,7 @@ class Proof:
         self.language[BEN] = "zh"
 
         self.restart(STORM)
+        forgotten = telegram.files.pop(next(iter(telegram.files)))
         started = time.monotonic()
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
         self.draws(DRAWS // 2 - 2 * len(ALLOWED))  # which also checks that Ben's Chinese and the last ones are kept
@@ -816,8 +847,12 @@ class Proof:
         assert draws == DRAWS and sum(self.days.values()) == HIKES, (draws, self.days)
         assert len(telegram.sent) == DRAWS + HIKES + asked + 8, telegram.calls
         assert not telegram.pictures, "a picture whose text never came"
-        assert telegram.calls["sendPhoto"] == HIKES == sum(self.maps.values()), (telegram.calls, self.maps)
-        assert self.maps["none"] == HIKES // len(ALLOWED), self.maps
+        assert sum(self.maps.values()) == HIKES and telegram.calls["sendPhoto"] == HIKES + 1, (
+            telegram.calls,
+            self.maps,
+        )
+        assert (self.maps["none"], self.maps["lost"]) == (HIKES // len(ALLOWED), 1), self.maps
+        assert telegram.uploads.pop(forgotten) == 2 and set(telegram.uploads.values()) == {1}, telegram.uploads.values()
         open_ = self.hikes.keys() - self.shut - self.named
         assert self.seen_hikes.keys() == open_, f"never drawn: {open_ - self.seen_hikes.keys()}"
         report("1,000 stations", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED}")
@@ -836,6 +871,11 @@ class Proof:
             "Maps",
             f"{self.maps['with the text']} hikes with their own in the message, {self.maps['before the text']} with it "
             f"just before a long text, and {self.maps['none']} without, in the group that forbids pictures",
+        )
+        report(
+            "Sent once",
+            f"{len(telegram.uploads)} maps went to Telegram once, also over the restarts, and the one it forgot twice; "
+            f"the bot waited {SLOW} s for the answer to the first, and where one got lost, the text came alone",
         )
         report("In fine weather", f"{fine.get(0, 0)} for today and {fine.get(1, 0)} for tomorrow, all down before dark")
         report("In storms", "thunder today and tomorrow noon: each hike is for tomorrow, and down by noon")

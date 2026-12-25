@@ -59,11 +59,14 @@ def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     store.exclude(7, HIKE, "hushan")
     store.speaks(7, "en")
     store.speaks(7, "zh")
+    store.sent(b"a map", "file-1")
+    store.sent(b"a map", "file-2")  # Telegram had lost the first
     store.close()
     store = Store(tmp_path / "db")
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
     assert store.excluded(7, HIKE) == {"hushan"}
     assert (store.language(7), store.language(8)) == ("zh", None)
+    assert (store.file(b"a map"), store.file(b"the map, drawn again")) == ("file-2", None)
 
 
 def test_it_keeps_nothing_else(tmp_path: Path) -> None:
@@ -74,4 +77,5 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
-    assert columns == {**ideas, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}
+    pictures = {"picture": ["hash", "file"]}
+    assert columns == {**ideas, **pictures, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}

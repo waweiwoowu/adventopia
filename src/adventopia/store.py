@@ -1,8 +1,9 @@
 """What the bot remembers, in one SQLite file: each chat's last stations and hikes, what isn't for that chat, and each
-person's language. Nothing else: no names, no messages, not where anybody is, and not who said that something isn't for
-them."""
+person's language. Nothing else of anybody: no names, no messages, not where anybody is, and not who said that something
+isn't for them. It also has Telegram's name for each hike's map that Telegram got."""
 
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
@@ -14,6 +15,7 @@ CREATE TABLE IF NOT EXISTS hiked (number INTEGER PRIMARY KEY, chat INTEGER NOT N
 CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
 CREATE TABLE IF NOT EXISTS excluded (chat INTEGER, kind TEXT, idea TEXT, PRIMARY KEY (chat, kind, idea)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
 """
 STATION, PLACE, HIKE = "s", "p", "h"  # the kinds of ideas that a chat can exclude, as its buttons carry them
 
@@ -76,3 +78,13 @@ class Store:
     def speaks(self, person: int, language: str) -> None:
         with self._db:
             self._db.execute("INSERT OR REPLACE INTO person (id, language) VALUES (?, ?)", (person, language))
+
+    def file(self, picture: bytes) -> str | None:
+        """Telegram's name for the picture, if it got it before. A map that is drawn again is another picture."""
+        row = self._db.execute("SELECT file FROM picture WHERE hash = ?", (sha256(picture).hexdigest(),)).fetchone()
+        return row[0] if row else None
+
+    def sent(self, picture: bytes, file: str) -> None:
+        with self._db:
+            row = (sha256(picture).hexdigest(), file)
+            self._db.execute("INSERT OR REPLACE INTO picture (hash, file) VALUES (?, ?)", row)
