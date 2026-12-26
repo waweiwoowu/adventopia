@@ -30,7 +30,8 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from adventopia import draw, texts
+from adventopia import draw, texts, trip
+from adventopia.google import Google
 from adventopia.hikes import Hike, Hikes
 from adventopia.outside import Outside
 from adventopia.places import Place, Places, Station
@@ -61,8 +62,17 @@ class Polling(HTTPXRequest):
 
 
 class Bot:
-    def __init__(self, places: Places, hikes: Hikes, outside: Outside, store: Store, allowed: frozenset[int]) -> None:
-        self.places, self.hikes, self.outside, self.store, self.allowed = places, hikes, outside, store, allowed
+    def __init__(
+        self,
+        places: Places,
+        hikes: Hikes,
+        outside: Outside,
+        google: Google | None,
+        store: Store,
+        allowed: frozenset[int],
+    ) -> None:
+        self.places, self.hikes, self.outside, self.google = places, hikes, outside, google
+        self.store, self.allowed = store, allowed
         self._strangers: set[int] = set()
 
     def application(self, token: str, api: str, alive: Path) -> Application[Any, Any, Any, Any, Any, Any]:
@@ -86,6 +96,7 @@ class Bot:
         app.add_handler(TypeHandler(Update, self._only_the_allowed), group=-1)
         app.add_handler(CommandHandler("draw", self._draw))
         app.add_handler(CommandHandler("hike", self._hike))
+        app.add_handler(CommandHandler("trip", self._trip))
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
         app.add_handler(CallbackQueryHandler(self._draw, pattern=r"^d$"))
@@ -94,6 +105,8 @@ class Bot:
         app.add_handler(CallbackQueryHandler(self._which, pattern=r"^n:\w+:\d+:\d+$"))
         app.add_handler(CallbackQueryHandler(self._not_here, pattern=r"^[xu]:(s:\w+:\d+:\d+|p:\w+:\d+:\d+:\w+)$"))
         app.add_handler(CallbackQueryHandler(self._not_that_hike, pattern=r"^[xu]:h:\w+$"))
+        app.add_handler(CallbackQueryHandler(self._trip, pattern=r"^t$"))
+        app.add_handler(CallbackQueryHandler(self._not_that_trip, pattern=r"^t[nbxu]:\w+:\w+(\+\w+)?(:\w+)?$"))
         app.add_error_handler(_log)
         return app
 
@@ -239,6 +252,58 @@ class Bot:
         not_us = _button(says["undo" if never else "not_us"], f"{'u' if never else 'x'}:{HIKE}:{hike.id}")
         return InlineKeyboardMarkup([[_button(says["again_hike"], "h"), route], [there, not_us]])
 
+    async def _trip(self, update: Update, context: Context) -> None:
+        message, language = await self._asked(update)
+        says, chat, now = SAYS[language], message.chat.id, datetime.now(TAIPEI)
+        never, without = self.store.excluded(chat, STATION), self.store.excluded(chat, PLACE)
+        stations = self.places.stations.values()
+        found = await trip.trip(stations, self.store.recent(chat), now, self.google, never, without)
+        if found is None:
+            some = draw.station(stations, (), never, without)
+            instead = [[_button(says["retry_trip"], "t"), _button(says["first_hike"], "h")]]
+            why = says["no_trip" if some is not None else "only_excluded"]
+            await message.reply_text(why, reply_markup=InlineKeyboardMarkup(instead))
+            return
+        buttons = self._trip_buttons(chat, found.station, [place for place, _, _ in found.sights], language)
+        await message.reply_text(texts.trip(found, language), reply_markup=buttons)
+        self.store.drew(chat, found.station.key)
+
+    def _trip_buttons(
+        self, chat: int, station: Station, places: list[Place], language: str, choose: bool = False
+    ) -> InlineKeyboardMarkup:
+        """Those of a half day. With `choose`, what of it isn't for them, or is again."""
+        says, here = SAYS[language], f"{station.key}:{'+'.join(place.id for place in places)}"
+        if not choose:
+            eat = InlineKeyboardButton(says["food"], url=texts.food(station, language))
+            return InlineKeyboardMarkup(
+                [[_button(says["again_trip"], "t")], [eat, _button(says["not_us"], f"tn:{here}")]]
+            )
+        rows = []
+        ideas: list[tuple[Station | Place, str, str]] = [(station, STATION, station.key)]
+        ideas += [(place, PLACE, place.id) for place in places]
+        for idea, kind, id in ideas:
+            gone, name = id in self.store.excluded(chat, kind), texts.name(idea, language)
+            words = "include" if gone else "exclude_station" if kind == STATION else "exclude"
+            rows.append([_button(says[words].format(name), f"t{'u' if gone else 'x'}:{here}:{id}")])
+        return InlineKeyboardMarkup([*rows, [_button(says["return"], f"tb:{here}")]])
+
+    async def _not_that_trip(self, update: Update, context: Context) -> None:
+        """What of a half day isn't for them. Only the buttons change, as with a hike."""
+        message, language = self._heard(update)
+        query, (sign, key, ids, *which) = _tapped(update)
+        station, said = self.places.stations.get(key), None
+        near = {place.id: place for place, _ in station.walks} if station is not None else {}
+        places = [near[id] for id in ids.split("+") if id in near]
+        if station is None or not places:
+            await query.answer()  # an old message, and they're no longer among the places
+            return
+        if which == [key]:
+            said = self._decides(message.chat.id, sign[1], STATION, station, language)
+        elif which and which[0] in near:
+            said = self._decides(message.chat.id, sign[1], PLACE, near[which[0]], language)
+        await query.answer(said)
+        await _edit(message, None, self._trip_buttons(message.chat.id, station, places, language, sign != "tb"))
+
     async def _switch(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
         other = ENGLISH if language == CHINESE else CHINESE
@@ -247,9 +312,10 @@ class Bot:
 
     async def _help(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
-        first = [_button(SAYS[language]["first"], "d"), _button(SAYS[language]["first_hike"], "h")]
+        says = SAYS[language]
+        first = [[_button(says["first"], "d"), _button(says["first_hike"], "h")], [_button(says["first_trip"], "t")]]
         text = texts.about(self.places, self.hikes, language)
-        await message.reply_text(text, reply_markup=InlineKeyboardMarkup([first]))
+        await message.reply_text(text, reply_markup=InlineKeyboardMarkup(first))
 
     async def _asked(self, update: Update) -> tuple[Message, str]:
         """The message to answer, and the language of whoever wrote or tapped. A tap needs an answer of its own, or the
@@ -286,6 +352,8 @@ class Bot:
 
     async def _close(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
         await self.outside.close()
+        if self.google is not None:
+            await self.google.close()
 
 
 def _button(text: str, data: str) -> InlineKeyboardButton:
@@ -318,7 +386,7 @@ def _person(update: Update) -> User:
 async def _name_the_commands(app: Application[Any, Any, Any, Any, Any, Any]) -> None:
     """What Telegram lists when someone types a slash."""
     for language, code in ((ENGLISH, None), (CHINESE, "zh")):
-        commands = [BotCommand(name, SAYS[language][name]) for name in ("draw", "hike", "lang", "start")]
+        commands = [BotCommand(name, SAYS[language][name]) for name in ("draw", "hike", "trip", "lang", "start")]
         await app.bot.set_my_commands(commands, language_code=code)
 
 

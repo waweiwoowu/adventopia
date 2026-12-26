@@ -1,0 +1,163 @@
+"""A half day out: a station, one or two of its places, and something to eat, in a loose order. It names only what won't
+wait: when a place closes or opens, and the sunset."""
+
+import asyncio
+import random
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
+
+from adventopia import draw
+from adventopia.google import Google, Hours, Restaurant, Silent
+from adventopia.places import NIGHT_MARKET, Place, Station
+from adventopia.when import AWAY, TAIPEI, sunset
+
+HALF_DAY = timedelta(hours=5)
+STAY = timedelta(hours=1)  # a place must be open this long while they're out
+FIRST, LAST = time(9), time(18)  # nobody sets off earlier; and when it's later than that, it's for tomorrow
+EVENING = time(17)  # when a night market begins, and when a museum closes if nobody knows better
+SOON = time(19)  # what closes later than this can wait, unless they're still out then
+BY_DAY = {"museum", "house"}
+BY_LIGHT = {"park", "campus"}  # nothing to see there in the dark
+SUNSETS = BY_LIGHT | {"water"}
+SIGHTS = 2
+ASKED = 4  # places at a station, at most: each costs a request to Google
+STATIONS = 3  # that it tries, if all is closed
+
+
+@dataclass(frozen=True)
+class Visit:
+    """When a place or a restaurant can be visited in the half day, as far as somebody knows."""
+
+    known: bool  # whether Google knows its hours
+    opens: datetime | None  # if that's only after they set off
+    closes: datetime | None  # if that won't wait
+    sunset: datetime | None  # the same
+
+
+@dataclass(frozen=True)
+class Trip:
+    station: Station
+    today: date
+    start: datetime
+    sights: tuple[
+        tuple[Place, int, Visit], ...
+    ]  # with the minutes on foot from the station; what closes first is first
+    meal: tuple[Restaurant, Visit] | None  # None if Google named none, or if one of the sights is a night market
+
+    @property
+    def market(self) -> bool:
+        return any(place.kind == NIGHT_MARKET for place, _, _ in self.sights)
+
+    @property
+    def googled(self) -> bool:
+        """Whether something in it is from Google, which must then be named."""
+        return self.meal is not None or any(visit.known for _, _, visit in self.sights)
+
+
+def setting_off(now: datetime) -> datetime:
+    """An hour from now, or tomorrow morning if that's too late for half a day."""
+    now = now.astimezone(TAIPEI)
+    morning = datetime.combine(now.date(), FIRST, TAIPEI)
+    if now + AWAY > datetime.combine(now.date(), LAST, TAIPEI):
+        return morning + timedelta(days=1)
+    return max(morning, now + AWAY)
+
+
+def visit(kind: str, hours: Hours | None, start: datetime) -> Visit | None:
+    """When to be at a place of that kind in the half day from `start` on. None if it isn't open long enough. If nobody
+    knows its hours, only what its kind says counts."""
+    day, end = start.date(), start + HALF_DAY
+    evening, soon = (datetime.combine(day, clock, TAIPEI) for clock in (EVENING, SOON))
+    dark = sunset(day) if kind in SUNSETS else None
+    for opens, closes in ((start, end + HALF_DAY),) if hours is None else hours:
+        if kind == NIGHT_MARKET:
+            opens = max(opens, evening)
+        if kind in BY_DAY and hours is None:
+            closes = evening
+        if min(closes, end, dark if dark and kind in BY_LIGHT else end) - max(opens, start) >= STAY:
+            return Visit(
+                known=hours is not None,
+                opens=opens if hours is not None and opens > start else None,
+                closes=closes if hours is not None and closes <= max(end, soon) else None,
+                sunset=dark if dark and dark > start else None,
+            )
+    return None
+
+
+async def trip(
+    stations: Iterable[Station],
+    recent: Sequence[str],
+    now: datetime,
+    google: Google | None,
+    never: Collection[str] = (),
+    without: Collection[str] = (),
+) -> Trip | None:
+    """A half day at a station that isn't one of the chat's recent ones, as draw.station has it. Without Google it still
+    comes, and nobody knows the hours. None if nothing is open at a few stations, or if the chat wants none of them."""
+    start = setting_off(now)
+    left = [one for one in stations if _enough([place for place, _ in _possible(one, start, without)])]
+    for _ in range(STATIONS):
+        if (station := draw.station(left, recent, never, without)) is None:
+            return None
+        left.remove(station)
+        walks = _possible(station, start, without)
+        random.shuffle(walks)
+        walks.sort(key=lambda walk: walk[0].stars, reverse=True)  # the great ones first
+        sights, google = await _open(walks[:ASKED], start, google)
+        if _enough([place for place, _, _ in sights]):
+            sights.sort(key=lambda sight: _until(sight[2], start))
+            found = Trip(station, now.astimezone(TAIPEI).date(), start, tuple(sights), None)
+            if found.market or google is None:
+                return found
+            return replace(found, meal=await _meal(sights[-1][0], start, google))
+    return None
+
+
+def _possible(station: Station, start: datetime, without: Collection[str]) -> list[tuple[Place, int]]:
+    """Its places that make sense at that time of the day, as far as one can say without Google."""
+    return [walk for walk in station.walks if walk[0].id not in without and visit(walk[0].kind, None, start)]
+
+
+def _enough(places: Sequence[Place]) -> bool:
+    """Two ideas: two places, or one and a meal. A night market is the meal."""
+    return len(places) > 1 or (len(places) == 1 and places[0].kind != NIGHT_MARKET)
+
+
+async def _open(
+    walks: list[tuple[Place, int]], start: datetime, google: Google | None
+) -> tuple[list[tuple[Place, int, Visit]], Google | None]:
+    """The first of them that are open. Also gives Google back, or None once it's silent, so that nobody waits for it
+    again."""
+
+    async def hours(place: Place) -> Hours | None:
+        return await google.hours(place) if google is not None else None
+
+    found: list[tuple[Place, int, Visit]] = []
+    while walks and len(found) < SIGHTS:
+        asked, walks = walks[: SIGHTS - len(found)], walks[SIGHTS - len(found) :]
+        answers = await asyncio.gather(*(hours(place) for place, _ in asked), return_exceptions=True)
+        for (place, minutes), answer in zip(asked, answers, strict=True):
+            if isinstance(answer, Silent):
+                google, answer = None, None
+            elif isinstance(answer, BaseException):
+                raise answer
+            if (seen := visit(place.kind, answer, start)) is not None:
+                found.append((place, minutes, seen))
+    return found, google
+
+
+async def _meal(place: Place, start: datetime, google: Google) -> tuple[Restaurant, Visit] | None:
+    """A restaurant near the place, surely open."""
+    try:
+        restaurants = await google.restaurants(place.at)
+    except Silent:
+        return None
+    seen = [(one, visit("restaurant", one.hours, start)) for one in restaurants if one.hours is not None]
+    fits = [(one, when) for one, when in seen if when is not None]
+    return random.choice(fits) if fits else None
+
+
+def _until(visit: Visit, start: datetime) -> datetime:
+    """What won't wait comes first."""
+    return min((when for when in (visit.closes, visit.sunset) if when), default=start + 2 * HALF_DAY)

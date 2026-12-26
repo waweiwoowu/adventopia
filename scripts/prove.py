@@ -1,12 +1,12 @@
-"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, what
-isn't for a chat, strangers, restarts, and no data sources.
+"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 400 half
+days, what isn't for a chat, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
 It builds the image and starts it as staging does, on a Docker network with no way out. A stand-in for Telegram, the
-weather office, and the city's and the national park's notices (this same file, in a second container) writes and taps
-as people would, and checks every answer against places.json and hikes.json. It needs Docker, no token, and under a
-minute once the image's base is there. It exits with 1 if anything is wrong."""
+weather office, the city's and the national park's notices, and Google (this same file, in a second container) writes
+and taps as people would, and checks every answer against places.json and hikes.json. It needs Docker, no token or key,
+and under a minute once the image's base is there. It exits with 1 if anything is wrong."""
 
 import contextlib
 import html
@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "123456:proof-of-the-first-piece"
 DRAWS, REMEMBERED = 1000, 20
 HIKES, HIKES_REMEMBERED = 750, 10
+TRIPS, SILENT_TRIPS, FREE = 400, 10, 1000  # half days, those while Google is down, and the questions it may get
+KEY = "a-key-for-the-proof"
 
 ANNA, BEN, CARO = 1001, 1002, 1003  # on the list, each in a private chat with the bot
 GROUP, OTHER_GROUP = -1001234567890, -2002  # and two groups, everyone in them
@@ -78,6 +80,8 @@ def outside() -> int:
             "WEATHER_URL": "http://telegram:8081",
             "NOTICES_URL": "http://telegram:8081/notices",
             "PARK_URL": "http://telegram:8081/park",
+            "GOOGLE_MAPS_API_KEY": KEY,
+            "GOOGLE_URL": "http://telegram:8081",
         }
         as_staging = ["--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "-v", f"{name}:/data", "--network", name]
         environment = [part for key, value in settings.items() for part in ("-e", f"{key}={value}")]
@@ -115,7 +119,7 @@ def look_at_the_log(log: str, health: str) -> int:
     runs = log.count("Application started")
     fine = {
         "it's healthy": health == "healthy",
-        "no token in it": TOKEN not in log,
+        "no token or key in it": TOKEN not in log and KEY not in log,
         "each stranger named once a run": Counter(named) == {STRANGER: 1, STRANGE_GROUP: 1},
         "no errors": "ERROR" not in log and "Traceback" not in log,
         "three restarts": runs == 4,
@@ -362,6 +366,62 @@ class Outdoors:
         return {"cwaopendata": {"Dataset": dataset}}
 
 
+# ---- Inside: the stand-in for Google ----
+
+DAY, LONG, ALWAYS, UNKNOWN, SHUT, ANOTHER = "9-17", "10-22", "always", "unknown", "shut", "another"
+RESTAURANT = {DAY: "早午餐", LONG: "好吃麵店", UNKNOWN: "神秘小館", SHUT: "歇業食堂"}
+
+
+class Maps:
+    """places.googleapis.com. It gives each place hours by its number in places.json."""
+
+    def __init__(self) -> None:
+        places = json.loads(files("adventopia").joinpath("places.json").read_text(encoding="utf-8"))["places"]
+        kinds = (DAY, LONG, ALWAYS, UNKNOWN, LONG, SHUT, DAY, ALWAYS, ANOTHER, LONG)
+        self.hours = {place["name"]: kinds[number % len(kinds)] for number, place in enumerate(places)}
+        self.at = {place["name"]: place["at"] for place in places}
+        self.asked = 0
+        self.down = False
+
+    def answer(self, search: str, key: str, fields: str, question: dict[str, Any]) -> bytes:
+        self.asked += 1
+        assert key == KEY and question["languageCode"] == "zh-TW" and "currentOpeningHours" in fields
+        if self.down:
+            return b""
+        where = question["locationRestriction"]
+        if search == "searchText":
+            name = question["textQuery"]
+            low, high = where["rectangle"]["low"], where["rectangle"]["high"]
+            for corner, at in zip(("latitude", "longitude"), self.at[name], strict=True):
+                assert low[corner] < at < high[corner], (name, where)
+            hours = self.hours[name]
+            found = [self._place("某某停車場" if hours == ANOTHER else name.replace("臺", "台"), hours)]
+        else:
+            assert search == "searchNearby" and 0 < where["circle"]["radius"] <= 1000, (search, where)
+            found = [self._place(name, hours) for hours, name in RESTAURANT.items()]
+        return json.dumps({"places": found}).encode()
+
+    def _place(self, name: str, hours: str) -> dict[str, Any]:
+        place = {
+            "displayName": {"text": name, "languageCode": "zh-TW"},
+            "businessStatus": "CLOSED_PERMANENTLY" if hours == SHUT else "OPERATIONAL",
+            "primaryType": "noodle_shop",
+            "primaryTypeDisplayName": {"text": "麵店", "languageCode": "zh-TW"},
+            "googleMapsUri": "https://maps.google.com/?cid=7",
+        }
+        if hours == UNKNOWN:
+            return place
+        periods = []
+        for ahead in range(7):
+            day = datetime.now(TAIPEI).date() + timedelta(days=ahead)
+            clocks = {LONG: (10, 22), ALWAYS: (0, 0)}.get(hours, (9, 17))
+            if hours == ALWAYS and ahead:
+                break
+            ends = [{"date": {"year": day.year, "month": day.month, "day": day.day}, "hour": clock} for clock in clocks]
+            periods.append({"open": ends[0]} if hours == ALWAYS else dict(zip(("open", "close"), ends, strict=True)))
+        return {**place, "currentOpeningHours": {"openNow": True, "periods": periods}}
+
+
 def form(kind: str, body: bytes) -> tuple[dict[str, str], bytes]:
     """What the bot sends: the fields, and the picture if there is one."""
     if not kind.startswith("multipart/"):
@@ -378,13 +438,15 @@ def form(kind: str, body: bytes) -> tuple[dict[str, str], bytes]:
     return fields, picture
 
 
-def serve(telegram: Telegram, outdoors: Outdoors) -> None:
+def serve(telegram: Telegram, outdoors: Outdoors, maps: Maps) -> None:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         disable_nagle_algorithm = True
 
         def do_GET(self) -> None:
-            body = outdoors.answer(self.path)
+            self.gives(outdoors.answer(self.path))
+
+        def gives(self, body: bytes) -> None:
             self.send_response(200 if body else 503)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -392,6 +454,14 @@ def serve(telegram: Telegram, outdoors: Outdoors) -> None:
 
         def do_POST(self) -> None:
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path.startswith("/v1/places:"):
+                search, key = self.path.removeprefix("/v1/places:"), self.headers["X-Goog-Api-Key"]
+                try:
+                    self.gives(maps.answer(search, key, self.headers["X-Goog-FieldMask"], json.loads(body)))
+                except (AssertionError, KeyError) as wrong:
+                    print(f"WRONG, {search}: {wrong!r}", flush=True)
+                    self.gives(b"")
+                return
             _, bot, method = self.path.split("/")
             assert bot == f"bot{TOKEN}"
             try:
@@ -439,6 +509,30 @@ SAYS_OF_THE_PARK = {
         " (those of the last six months don't mention these trails).",
     ),
 }
+SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
+    "zh": {
+        "again": "🎲 再抽半日遊",
+        "title": "🧭 半日遊：",
+        "days": ("今天 ", "明天 "),
+        "closes": " 關門",
+        "sunset": "日落 ",
+        "unknown": "查不到營業時間",
+        "eat": "🍜 附近吃點東西",
+        "none": "抽了幾站",
+        "googled": "營業時間與餐廳來自 Google Maps",
+    },
+    "en": {
+        "again": "🎲 Another half day",
+        "title": "🧭 Half a day at ",
+        "days": ("Today, ", "tomorrow, "),
+        "closes": "closes at ",
+        "sunset": "sunset ",
+        "unknown": "hours unknown",
+        "eat": "🍜 Something to eat nearby",
+        "none": "I drew a few stations",
+        "googled": "Hours and restaurants are from Google Maps",
+    },
+}
 NOT_US = {"zh": "🚫 不適合我們", "en": "🚫 Not for us"}
 UNDO = {"zh": "↩️ 已排除，復原", "en": "↩️ Excluded: undo"}
 WHOLE = {"zh": "🚫 整站：", "en": "🚫 The station: "}
@@ -453,8 +547,8 @@ INCLUDED = {"zh": "好，「{}」會再出現。", "en": "OK, {} can come up aga
 
 
 class Proof:
-    def __init__(self, telegram: Telegram, outdoors: Outdoors) -> None:
-        self.telegram, self.outdoors = telegram, outdoors
+    def __init__(self, telegram: Telegram, outdoors: Outdoors, google: Maps) -> None:
+        self.telegram, self.outdoors, self.google = telegram, outdoors, google
         data = json.loads(files("adventopia").joinpath("places.json").read_text(encoding="utf-8"))
         self.stations: dict[str, Any] = {station["name"]: station for station in data["stations"]}
         self.places = {place["id"]: place for place in data["places"]}
@@ -472,12 +566,15 @@ class Proof:
             "/draw": {chat: deque[str](maxlen=REMEMBERED) for chat in ALLOWED},
             "/hike": {chat: deque[str](maxlen=HIKES_REMEMBERED) for chat in ALLOWED},
         }
+        self.recent["/trip"] = self.recent["/draw"]  # a half day counts as a draw of its station
         self.never = {kind: {chat: set[str]() for chat in ALLOWED} for kind in ("station", "place", "hike")}  # by name
         self.last: dict[tuple[str, int], int] = {}  # each chat's last station and last hike
         self.language = {ANNA: "zh", BEN: "en", CARO: "zh"}
         self.seen_stations: Counter[str] = Counter()
         self.seen_places: Counter[str] = Counter()
         self.seen_hikes: Counter[str] = Counter()
+        self.seen_trips: Counter[str] = Counter()  # their stations
+        self.trips: Counter[str] = Counter()  # what there was in them
         self.days: Counter[int] = Counter()  # how far ahead the hikes were
         self.maps: Counter[str] = Counter()  # where the hikes' pictures were
 
@@ -487,7 +584,12 @@ class Proof:
 
     def draws(self, times: int, command: str = "/draw") -> None:
         """In every chat by turns: tapped on the chat's last one, or typed. In a group, by one after the other."""
-        check, seen = (self.check, self.seen_stations) if command == "/draw" else (self.check_hike, self.seen_hikes)
+        checks = {
+            "/draw": (self.check, self.seen_stations),
+            "/hike": (self.check_hike, self.seen_hikes),
+            "/trip": (self.check_trip, self.seen_trips),
+        }
+        check, seen = checks[command]
         for i in range(times // len(ALLOWED)):
             before, asked = len(self.telegram.sent), {}
             for chat in ALLOWED:
@@ -499,13 +601,15 @@ class Proof:
             self.telegram.wait("the draws", lambda n=before: len(self.telegram.sent) >= n + len(ALLOWED))  # type: ignore[misc]
             for number in range(before + 1, before + len(ALLOWED) + 1):
                 chat = self.telegram.sent[number]["chat"]
+                self.last[command, chat] = number
                 drawn, recent = check(number, self.language[asked[chat]]), self.recent[command][chat]
+                if not drawn:
+                    continue  # no half day: all was closed
                 assert drawn not in recent, f"{drawn} again, within {recent.maxlen} draws, in {chat}"
-                if command == "/draw":
+                if command != "/hike":
                     assert self.worth_a_trip(drawn, chat), f"{drawn} has too little left for {chat}"
                 recent.append(drawn)
                 seen[drawn] += 1
-                self.last[command, chat] = number
 
     def check(self, number: int, language: str, more: Sequence[str] = ()) -> str:
         """That a draw says what it should, with `more` buttons than usual. Gives the station."""
@@ -593,6 +697,106 @@ class Proof:
         assert f"&lonlats={';'.join(f'{lon},{lat}' for lat, lon in points)}&" in route, route
         assert there.startswith("https://www.google.com/maps/dir/?api=1&destination="), there
         return name
+
+    def check_trip(self, number: int, language: str) -> str:
+        """That a half day is true to places.json, to what Google said, and to the clock. Gives its station, or nothing
+        if it says that all was closed."""
+        message, says = self.telegram.sent[number], SAYS_OF_TRIPS[language]
+        lines: list[str] = message["text"].splitlines()
+        if lines[0].startswith(says["none"]):
+            assert [button["callback_data"] for button in message["buttons"].values()] == ["t", "h"]
+            self.trips["none"] += 1
+            return ""
+        name = lines[0].removeprefix(says["title"]).rsplit(" ", 1)[-1]
+        station, chat = self.stations[name], message["chat"]
+        assert lines[0] == says["title"] + (name if language == "zh" else f"{station['english']} {name}"), lines[0]
+        assert name not in self.never["station"][chat], f"{name} isn't for {chat}"
+        assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
+
+        now = datetime.now(TAIPEI)
+        starts = []  # the bot looked at its clock up to a few seconds ago
+        for asked in (now, now - timedelta(seconds=30)):
+            nine, start = asked.replace(hour=9, minute=0, second=0, microsecond=0), asked + timedelta(hours=1)
+            late = start > nine.replace(hour=18)
+            starts.append((late, nine + timedelta(days=1) if late else max(nine, start)))
+        when = next(line for line in lines if line.startswith("📅"))
+        start = next(start for late, start in starts if says["days"][late] in when)
+        assert (f"{start.month}/{start.day}（" if language == "zh" else f" {start.day} {start:%B}") in when, when
+
+        def hours(clocks: tuple[int, int]) -> float:
+            """How many of the half day it's open."""
+            opens, closes = (start.replace(hour=0, minute=0) + timedelta(hours=clock) for clock in clocks)
+            return (min(closes, start + timedelta(hours=5)) - max(opens, start)) / timedelta(hours=1)
+
+        googled = says["googled"] in lines[-1]
+        assert googled or SAYS[language][3] in lines[-1], lines[-1]
+        at_first = next(i for i, line in enumerate(lines) if line.startswith("📅")) + 2
+        ideas = lines[at_first : lines.index("", at_first)]
+        meals = [line for line in ideas if line.startswith("🍜")]
+        sights, kinds = [line for line in ideas if line not in meals], []
+        walks = {self.places[id]["name"]: (self.places[id], minutes) for id, minutes in station["walks"]}
+        for line in sights:
+            title, walk, *more = line.removeprefix("🌙 ").split(" · ")
+            place, minutes = next(found for found in walks.values() if title.endswith(found[0]["name"]))
+            assert title == place["name"] if language == "zh" else title == f"{place['english']} {place['name']}", line
+            assert re.findall(r"\d+", walk) == [f"{minutes}"], line
+            assert place["name"] not in self.never["place"][chat], f"{title} isn't for {chat}"
+            market, known = place["kind"] == "night market", self.google.hours[place["name"]]
+            assert line.startswith("🌙") == market, line
+            assert not market or hours((17, 24)) > 0.99, (line, start)
+            assert (says["sunset"] in line) <= (place["kind"] in ("park", "campus", "water")), line
+            if not googled:
+                assert says["closes"] not in line and says["unknown"] not in line, line
+            elif says["unknown"] in more:
+                assert known in (UNKNOWN, ANOTHER) or self.used_up(), (line, known)
+            else:
+                clocks = {DAY: (17 if market else 9, 17), LONG: (10, 22), ALWAYS: (0, 24)}[known]  # none that is SHUT
+                assert hours(clocks) > 0.99, (line, known, start)
+                shown = known == DAY or (known == LONG and start.hour >= 17)
+                assert any(says["closes"].strip() in part for part in more) == shown, (line, known, start)
+            kinds.append(place["kind"])
+        assert len(sights) in (1, 2) and len(meals) == ("night market" not in kinds), ideas
+        assert len(ideas) >= 2, ideas
+        if googled and meals and meals[0] != says["eat"]:
+            assert RESTAURANT[LONG] in meals[0] or (RESTAURANT[DAY] in meals[0] and hours((9, 17)) > 0.99), meals
+            assert 'href="https://maps.google.com/?cid=7"' in message["html"], message["html"]
+            self.trips["with a restaurant"] += 1
+        elif meals:
+            assert meals == [says["eat"]] and (self.google.down or self.used_up()), meals
+        if not googled and not (self.google.down or self.used_up()):  # Google was asked, and knew nothing
+            names = [line.removeprefix("🌙 ").split(" · ")[0].rsplit(" ", 1)[-1] for line in sights]
+            assert not meals and all(self.google.hours[name] in (UNKNOWN, ANOTHER) for name in names), ideas
+        self.trips["by Google" if googled else "unchecked"] += 1
+        self.trips["with a night market"] += "night market" in kinds
+        assert list(message["buttons"]) == [says["again"], SAYS[language][2], NOT_US[language]], message["buttons"]
+        return name
+
+    def used_up(self) -> bool:
+        return self.google.asked >= FREE
+
+    def exclude_in_a_trip(self, person: int) -> None:
+        """A place of someone's last half day isn't for them. Only the buttons change."""
+        number, language, gone = self.last["/trip", person], self.language[person], self.never["place"][person]
+        before = self.telegram.sent[number]
+        assert self.press(person, person, number, NOT_US) == ""
+        whole, first, *_, back = list(self.telegram.sent[number]["buttons"])
+        assert whole.startswith(WHOLE[language]) and first.startswith("🚫 ") and back == RETURN[language], (
+            whole,
+            first,
+        )
+        title = first.removeprefix("🚫 ")
+        for undo in (True, False):
+            assert self.press(person, person, number, first) == EXCLUDED[language].format(title)
+            assert GET_BACK[language] + title in self.telegram.sent[number]["buttons"]
+            if undo:
+                assert self.press(person, person, number, GET_BACK[language] + title) == INCLUDED[language].format(
+                    title
+                )
+        gone.add(next(p["name"] for p in self.places.values() if title in (p["name"], p["english"])))
+        station = whole.removeprefix(WHOLE[language])
+        assert self.press(person, person, number, whole) == EXCLUDED[language].format(station)
+        assert self.press(person, person, number, GET_BACK[language] + station) == INCLUDED[language].format(station)
+        assert self.press(person, person, number, back) == "" and self.telegram.sent[number] == before
 
     def check_the_park(self, name: str, line: str, html: str, language: str) -> None:
         """What the message says about the park's notices, which the bot can't read in a STORM."""
@@ -767,13 +971,13 @@ class Proof:
         """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
         so once the draws are there, it has seen the rest."""
         sent = len(self.telegram.sent)
-        writes = [(STRANGER, STRANGER, text) for text in ("/start", "/draw", "/hike", "/lang", "hello")]
+        writes = [(STRANGER, STRANGER, text) for text in ("/start", "/draw", "/hike", "/trip", "/lang", "hello")]
         writes.append((STRANGE_GROUP, ANNA, "/draw"))  # not even a friend, in a group that isn't on the list
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
-        buttons += ["h", "x:h:hushan", "u:h:hushan", "x:s:R28:0:0"]
+        buttons += ["h", "x:h:hushan", "u:h:hushan", "x:s:R28:0:0", "t", "tx:R28:379000000A_000002:R28"]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -795,7 +999,7 @@ class Proof:
         telegram = self.telegram
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
-        commands = ["draw", "hike", "lang", "start"]
+        commands = ["draw", "hike", "trip", "lang", "start"]
         assert telegram.commands == {"": commands, "zh": commands}, telegram.commands
 
         started = time.monotonic()
@@ -806,14 +1010,22 @@ class Proof:
         assert park & self.seen_hikes.keys() == park - self.named_by_the_park, "not each open one in the park came up"
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
+        self.draws(TRIPS // 2 - SILENT_TRIPS, "/trip")
+        asked_before, self.google.down = self.google.asked, True
+        self.draws(SILENT_TRIPS, "/trip")
+        assert self.google.asked - asked_before <= 2 * SILENT_TRIPS, "it asked a silent Google again"
+        self.google.down = False
+        by_google, googles_share = dict(self.trips), self.google.asked
+        assert googles_share < FREE, googles_share
         sent = len(telegram.sent)
         excluded = self.exclude()
         self.exclude_everything(CARO)
+        self.exclude_in_a_trip(BEN)
         asked = len(telegram.sent) - sent
         for person, words in ((ANNA, f"🎲 大台北 {self.of} 個"), (BEN, f"🎲 Greater Taipei has {self.of}")):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
-            assert [button["callback_data"] for button in help["buttons"].values()] == ["d", "h"], help["buttons"]
+            assert [button["callback_data"] for button in help["buttons"].values()] == ["d", "h", "t"], help["buttons"]
             assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
             assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
             assert "www.ymsnp.gov.tw" in help["html"], help["html"]
@@ -832,6 +1044,8 @@ class Proof:
         self.never["station"][GROUP].remove(back)
         assert self.check(excluded[back], "zh") == back
         others = self.strangers()  # with five more draws
+        self.draws(TRIPS // 2, "/trip")
+        assert self.google.asked == FREE, self.google.asked
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("OK")
         self.language[BEN] = "en"
         self.seen_hikes.clear()
@@ -845,7 +1059,8 @@ class Proof:
 
         draws, places = sum(self.seen_stations.values()), len(self.seen_places)
         assert draws == DRAWS and sum(self.days.values()) == HIKES, (draws, self.days)
-        assert len(telegram.sent) == DRAWS + HIKES + asked + 8, telegram.calls
+        assert len(telegram.sent) == DRAWS + HIKES + TRIPS + asked + 8, telegram.calls
+        assert self.trips["none"] <= TRIPS // 20, self.trips
         assert not telegram.pictures, "a picture whose text never came"
         assert sum(self.maps.values()) == HIKES and telegram.calls["sendPhoto"] == HIKES + 1, (
             telegram.calls,
@@ -890,7 +1105,18 @@ class Proof:
         )
         report(
             "Not for us",
-            "8 stations, 11 places and 5 hikes: gone from that chat only, also after the restarts, until the undo",
+            "8 stations, 12 places and 5 hikes: gone from that chat only, also after the restarts, until the undo",
+        )
+        report(
+            f"{TRIPS} half days",
+            f"at {len(self.seen_trips)} stations, {self.trips['with a restaurant']} with a restaurant and "
+            f"{self.trips['with a night market']} with a night market; none had a place that Google calls closed, and "
+            f"{self.trips['none']} times all was closed",
+        )
+        report(
+            "Google",
+            f"{by_google['by Google']} half days took {googles_share} questions; at {FREE} it got no more, also after "
+            f"the restart; then, and while it was down, {self.trips['unchecked']} said that nobody checked the hours",
         )
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
         report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
@@ -910,11 +1136,11 @@ def no_way_out() -> bool:
 
 
 def inside() -> int:
-    telegram, outdoors = Telegram(), Outdoors()
-    serve(telegram, outdoors)
+    telegram, outdoors, maps = Telegram(), Outdoors(), Maps()
+    serve(telegram, outdoors, maps)
     try:
         assert no_way_out(), "the bot's network reaches the internet"
-        Proof(telegram, outdoors).run()
+        Proof(telegram, outdoors, maps).run()
     except AssertionError, KeyError, StopIteration:
         print("WRONG\n" + traceback.format_exc(), flush=True)
         return 1

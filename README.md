@@ -45,6 +45,26 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 [ 🚇 怎麼去 ]  [ 🚫 不適合我們 ]
 ```
 
+`/trip` gives half a day out: one or two places at a station and something to eat, without a timetable. It names only
+what won't wait:
+
+```
+🧭 半日遊：雙連
+🔴 淡水信義線 R12
+
+📅 今天 12/26（六）
+
+某某故居 · 走路約 6 分鐘 · 17:00 關門
+某某公園 · 走路約 9 分鐘 · 日落 17:12 · 查不到營業時間
+🍜 某某麵店 · 麵店
+
+順序隨意，先關的排在前面。
+營業時間與餐廳來自 Google Maps，出發前再看一次。
+
+[ 🎲 再抽半日遊 ]
+[ 🍜 附近吃什麼 ]  [ 🚫 不適合我們 ]
+```
+
 - **Only stations worth a trip:** about 90 of the 155, each with two good places or a great one.
 - **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
   runs all day, every day.
@@ -53,13 +73,17 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
   thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
   can't read the forecast, it draws none.
+- **Half a day, with places that are open:** each is open for at least an hour of the five from when you can be there,
+  by Google Maps. Parks are for daylight, and a night market is the meal. After five in the afternoon it's for tomorrow.
+  Without a key for Google it still draws, and says that nobody checked the hours.
 - **No repeats:** a chat doesn't get any of its last 20 stations again, nor any of its last 10 hikes.
 - **Not for us:** tap 🚫, and the chat never gets that station, place or hike again. A station also stays away once what
   is left there isn't worth a trip. In a group one tap counts for everyone, and ↩️ undoes it.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, what isn't for it, and each person's language, and nothing else.
-- **Honest:** nobody checked the opening hours, or whether a trail is open, and every draw says so. It leaves out the
+  stations and hikes, what isn't for it, and each person's language, and nothing else. Google gets only the names and
+  points of the places.
+- **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says so. It leaves out the
   hikes that a notice of the city named in the last two weeks. Five hikes are partly in Yangmingshan National Park, and
   for them the park's notices count too.
 
@@ -74,6 +98,12 @@ You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives y
 
 In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
 only if that was the last bot to write there.
+
+For the opening hours and restaurants of half days, give it a key for Google's Places API (New) as
+`GOOGLE_MAPS_API_KEY`. The [Maps Demo Key](https://developers.google.com/maps/demo-key) is free, needs no billing
+account and answers 100 questions a day, but Google allows it only for tests, so only in `.env.staging`. For production
+Google wants a key with a billing account. A half day takes three or four questions, and the bot stops at 1,000 a month,
+which are free. That holds if nothing else uses the same billing account.
 
 Stations need nothing but Telegram, since the places are in the image. For a hike it also reads the weather office's
 forecast, and the notices of the city and the national park, which are public and need no key. It comes back by itself
@@ -90,9 +120,9 @@ uv run --no-sync python scripts/prove.py
 ```
 
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
-and the city's and the park's notices, which writes and taps as people would. It checks 1,000 stations, 750 hikes in
-fine weather and storms, a typhoon, no forecast, no answer from the park, what a chat excluded, three restarts, and that
-strangers get no answer, in about 20 seconds. The first run takes longer, since it downloads what the image is made of.
+the city's and the park's notices, and Google, which writes and taps as people would. It checks 1,000 stations, 750 hikes
+in fine weather and storms, a typhoon, no forecast, no answer from the park or from Google, 400 half days, Google's free
+limit, what a chat excluded, three restarts, and that strangers get no answer, in about 30 seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
@@ -155,6 +185,10 @@ For the five hikes in Yangmingshan National Park, it also reads the [notices](ht
 of the 陽明山國家公園管理處. The park has no feed that works, so this is the list behind that page. Its
 [open data statement](https://www.ymsnp.gov.tw/ch/sglarticle/government-open-data-statement) lets anyone use what is on
 its site, free and without asking, if they name the source.
+
+For half days it asks Google's
+[Places API](https://developers.google.com/maps/documentation/places/web-service) for opening hours and restaurants. That
+content is Google's: it goes into the message, with its name, and the bot keeps none of it.
 
 [OSRM](https://project-osrm.org) measured the walks and hikes, and the bot's links open them in
 [BRouter](https://brouter.de/brouter-web/). Which places are worth it, how the trails join into hikes, and the English

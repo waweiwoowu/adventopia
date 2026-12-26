@@ -11,6 +11,7 @@ from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.hikes import End, Hike, Hikes, Point, Stop
 from adventopia.outside import PARK_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
+from adventopia.trip import Trip, Visit
 
 CHINESE, ENGLISH = "zh", "en"
 
@@ -37,8 +38,9 @@ SAYS = {
         "🌙 是夜市。\n"
         "⛰️ 台北市 {trails} 條登山步道裡的 {used} 條，排成 {hikes} 條捷運或公車到得了的路線。我抽一條，"
         "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n"
+        "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。\n"
         "🚫 按「不適合我們」，那一站、那個景點或那座山，這個聊天室就不會再抽到。按 ↩️ 復原。\n\n"
-        "/draw 抽一站\n/hike 抽一座山\n/lang switch to English\n\n"
+        "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/lang switch to English\n\n"
         "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、你們說不適合的，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
@@ -85,6 +87,20 @@ SAYS = {
         "named": "。{day} 有一則提到這裡：{title}",
         "park": '有一段在陽明山國家公園，也請看<a href="{}">園方的公告</a>',
         "unnamed_park": "（近半年的沒提到這些步道）。",
+        "trip": "抽半日遊",
+        "first_trip": "🧭 抽半日遊",
+        "again_trip": "🎲 再抽半日遊",
+        "retry_trip": "🧭 再試一次",
+        "half_day": "半日遊：{}",
+        "too_late": "今天太晚了",
+        "opens": "{} 才開",
+        "closes": "{} 關門",
+        "sunset": "日落 {}",
+        "unknown": "查不到營業時間",
+        "eat": "附近吃點東西",
+        "loose": "順序隨意，先關的排在前面。",
+        "googled": "營業時間與餐廳來自 Google Maps，出發前再看一次。",
+        "no_trip": "抽了幾站，這段時間都沒有開著的景點。",
     },
     ENGLISH: {
         "minutes": "{} min walk",
@@ -108,8 +124,10 @@ SAYS = {
         "with places within 15 minutes on foot. 🌙 is a night market.\n"
         "⛰️ {used} of Taipei's {trails} trails make {hikes} hikes that you reach by metro or bus. I draw one, keep it "
         "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
+        "🧭 Half a day out is one or two places at a station and something to eat, without a timetable: I only say "
+        "what closes when, and when the sun sets.\n"
         "🚫 Tap “Not for us”, and this chat never gets that station, place or hike again. ↩️ undoes it.\n\n"
-        "/draw a station\n/hike a hike\n/lang 換成中文\n\n"
+        "/draw a station\n/hike a hike\n/trip half a day out\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, what "
         "isn't for it, and the language you chose.",
         "sources": "Data: ",
@@ -161,6 +179,20 @@ SAYS = {
         "named": ". One of {day} mentions it: {title}",
         "park": 'Part of it is in Yangmingshan National Park: look at <a href="{}">the park\'s notices</a> too',
         "unnamed_park": " (those of the last six months don't mention these trails).",
+        "trip": "Draw half a day out",
+        "first_trip": "🧭 Draw half a day out",
+        "again_trip": "🎲 Another half day",
+        "retry_trip": "🧭 Try again",
+        "half_day": "Half a day at {}",
+        "too_late": "It's too late today",
+        "opens": "opens at {}",
+        "closes": "closes at {}",
+        "sunset": "sunset {}",
+        "unknown": "hours unknown",
+        "eat": "Something to eat nearby",
+        "loose": "In any order: what closes first is at the top.",
+        "googled": "Hours and restaurants are from Google Maps: look again before you go.",
+        "no_trip": "I drew a few stations, and nothing there is open at that time.",
     },
 }
 ALERTS = {"陸上強風特報": "strong wind advisory", "濃霧特報": "dense fog advisory"}  # the others rule a hike out
@@ -179,11 +211,7 @@ def language(code: str | None) -> str:
 
 def station(station: Station, walks: list[tuple[Place, int]], language: str) -> str:
     """A draw, in Telegram's HTML."""
-    says = SAYS[language]
-    lines = []
-    for code in station.codes:
-        sign, *names = LINES[line_of(code)]
-        lines.append(f"{sign} {names[0 if language == CHINESE else 1]} {code}")
+    says, lines = SAYS[language], _lines(station, language)
     places = []
     for place, minutes in walks:
         moon = "🌙 " if place.kind == NIGHT_MARKET else ""
@@ -193,6 +221,42 @@ def station(station: Station, walks: list[tuple[Place, int]], language: str) -> 
     if not places:
         return "\n".join([title, *lines, "", says["none_left"]])
     return "\n".join([title, *lines, "", *places, "", f"<i>{says['unchecked']}</i>"])
+
+
+def trip(trip: Trip, language: str) -> str:
+    """Half a day out, in Telegram's HTML."""
+    says, chinese = SAYS[language], language == CHINESE
+
+    def when(visit: Visit) -> list[str]:
+        clocks = (("opens", visit.opens), ("sunset", visit.sunset), ("closes", visit.closes))
+        said = [says[what].format(f"<b>{clock:%H:%M}</b>") for what, clock in clocks if clock is not None]
+        return said if visit.known or not trip.googled else [*said, says["unknown"]]
+
+    ideas = []
+    for place, minutes, visit in trip.sights:
+        moon = "🌙 " if place.kind == NIGHT_MARKET else ""
+        name = _link(on_the_map(place), _named(place, language))
+        ideas.append(" · ".join([f"{moon}{name}", says["minutes"].format(minutes), *when(visit)]))
+    if trip.meal is not None:
+        restaurant, visit = trip.meal
+        kind = _safe(restaurant.kind if chinese else restaurant.kind_english)
+        ideas.append(" · ".join([f"🍜 {_link(restaurant.link, _safe(restaurant.name))}", kind, *when(visit)]))
+    elif not trip.market:
+        ideas.append(f"🍜 {_link(food(trip.station, language), says['eat'])}")
+
+    day = _day(trip.start.date(), trip.today, language)
+    title = says["half_day"].format(f"<b>{_named(trip.station, language)}</b>")
+    parts = [
+        [f"🧭 {title}", *_lines(trip.station, language)],
+        [
+            says["today"].format(day=day)
+            if trip.start.date() == trip.today
+            else says["later"].format(why=says["too_late"], day=day)
+        ],
+        ideas,
+        [says["loose"], f"<i>{says['googled' if trip.googled else 'unchecked']}</i>"],
+    ]
+    return "\n\n".join("\n".join(part) for part in parts)
 
 
 def hike(outing: Outing, language: str) -> str:
@@ -272,6 +336,7 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
         _link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"),
         _link(PARK_SITE, "陽明山國家公園管理處" if chinese else "Yangmingshan National Park Headquarters"),
         "OSRM",
+        "Google Maps",
     ]
     return "\n".join([help, "", says["sources"] + ("、" if chinese else ", ").join(credits)])
 
@@ -296,6 +361,11 @@ def _named(thing: Station | Place | Hike | Stop, language: str) -> str:
 def _both(name: str, english: str, language: str) -> str:
     """In English with the Chinese name after it, which is what the signs say."""
     return _safe(name if language == CHINESE or name == english else f"{english} {name}")
+
+
+def _lines(station: Station, language: str) -> list[str]:
+    signs = [(LINES[line_of(code)], code) for code in station.codes]
+    return [f"{sign} {chinese if language == CHINESE else english} {code}" for (sign, chinese, english), code in signs]
 
 
 def _ride(end: End, language: str, there: bool) -> str:
