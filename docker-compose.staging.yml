@@ -1,8 +1,8 @@
 # STAGING, on this PC: the image as production will run it, with a test bot of its own.
-#   Start:  docker compose -f docker-compose.staging.yml up -d --build --wait     (waits until Telegram answers the bot)
+#   Start:  docker compose -f docker-compose.staging.yml build --build-arg "REVISION=$(git describe --always --dirty)"
+#           docker compose -f docker-compose.staging.yml up -d --wait             (waits until Telegram answers the bot)
 #   Logs:   docker compose -f docker-compose.staging.yml logs -f
 #   Stop:   docker compose -f docker-compose.staging.yml down                     (-v also deletes the database)
-# The two variables that docker-compose.yml names make this image say its commit too.
 name: adventopia-staging
 
 services:
