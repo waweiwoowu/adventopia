@@ -104,7 +104,7 @@ class Bot:
         app.add_handler(CallbackQueryHandler(self._others, pattern=r"^o:\w+:\d+:\d+$"))
         app.add_handler(CallbackQueryHandler(self._which, pattern=r"^n:\w+:\d+:\d+$"))
         app.add_handler(CallbackQueryHandler(self._not_here, pattern=r"^[xu]:(s:\w+:\d+:\d+|p:\w+:\d+:\d+:\w+)$"))
-        app.add_handler(CallbackQueryHandler(self._not_that_hike, pattern=r"^[xu]:h:\w+$"))
+        app.add_handler(CallbackQueryHandler(self._not_that_hike, pattern=r"^[xu]:h:\w+(:t)?$"))
         app.add_handler(CallbackQueryHandler(self._trip, pattern=r"^t$"))
         app.add_handler(CallbackQueryHandler(self._not_that_trip, pattern=r"^t[nbxu]:\w+:\w+(\+\w+)?(:\w+)?$"))
         app.add_error_handler(_log)
@@ -183,12 +183,12 @@ class Bot:
     async def _not_that_hike(self, update: Update, context: Context) -> None:
         """The same for a hike. Only the buttons change: the rest of the message was true when it was drawn."""
         message, language = self._heard(update)
-        query, (sign, _, id) = _tapped(update)
+        query, (sign, _, id, *half_day) = _tapped(update)
         if (hike := self.hikes.hikes.get(id)) is None:
             await query.answer()
             return
         await query.answer(self._decides(message.chat.id, sign, HIKE, hike, language))
-        await _edit(message, None, self._hike_buttons(message.chat.id, hike, language))
+        await _edit(message, None, self._hike_buttons(message.chat.id, hike, language, bool(half_day)))
 
     def _decides(self, chat: int, sign: str, kind: str, idea: Station | Place | Hike, language: str) -> str:
         """Remembers it, and gives the words that whoever tapped sees for a moment."""
@@ -210,13 +210,13 @@ class Bot:
             instead = [[_button(says["retry"], "h"), _button(says["first"], "d")]]
             await message.reply_text(says[why], reply_markup=InlineKeyboardMarkup(instead))
             return
-        buttons = self._hike_buttons(chat, outing.hike, language)
-        self.store.drew_hike(chat, outing.hike.id)  # first, since it can arrive without an answer from Telegram
-        await self._send_hike(message, outing.hike, texts.hike(outing, language), buttons)
+        await self._send_hike(message, outing.hike, texts.hike(outing, language), language)
 
-    async def _send_hike(self, message: Message, hike: Hike, text: str, buttons: InlineKeyboardMarkup) -> None:
+    async def _send_hike(self, message: Message, hike: Hike, text: str, language: str, half_day: bool = False) -> None:
         """The hike under its map, or after it if the text is too long for that. If the map doesn't get through, such as
         in a group that forbids pictures, the text comes alone."""
+        buttons = self._hike_buttons(message.chat.id, hike, language, half_day)
+        self.store.drew_hike(message.chat.id, hike.id)  # first, since it can arrive without an answer from Telegram
         under = texts.fits_under_a_picture(text)
         try:
             await self._send_map(message, hike.picture, text if under else None, buttons if under else None)
@@ -244,16 +244,21 @@ class Bot:
         sent = await send(picture)
         self.store.sent(picture, sent.photo[-1].file_id)
 
-    def _hike_buttons(self, chat: int, hike: Hike, language: str) -> InlineKeyboardMarkup:
+    def _hike_buttons(self, chat: int, hike: Hike, language: str, half_day: bool = False) -> InlineKeyboardMarkup:
+        """Those of a hike, or of a half day with one, whose taps then come back as such."""
         says = SAYS[language]
         route = InlineKeyboardButton(says["route"], url=texts.route(hike))
         there = InlineKeyboardButton(says["there"], url=texts.way_there(hike))
         never = hike.id in self.store.excluded(chat, HIKE)
-        not_us = _button(says["undo" if never else "not_us"], f"{'u' if never else 'x'}:{HIKE}:{hike.id}")
-        return InlineKeyboardMarkup([[_button(says["again_hike"], "h"), route], [there, not_us]])
+        data = f"{'u' if never else 'x'}:{HIKE}:{hike.id}{':t' if half_day else ''}"
+        not_us = _button(says["undo" if never else "not_us"], data)
+        again = _button(says["again_trip"], "t") if half_day else _button(says["again_hike"], "h")
+        return InlineKeyboardMarkup([[again, route], [there, not_us]])
 
     async def _trip(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
+        if random.random() < trip.CLIMBS and await self._climb(message, language):
+            return
         says, chat, now = SAYS[language], message.chat.id, datetime.now(TAIPEI)
         never, without = self.store.excluded(chat, STATION), self.store.excluded(chat, PLACE)
         stations = self.places.stations.values()
@@ -267,6 +272,16 @@ class Bot:
         buttons = self._trip_buttons(chat, found.station, [place for place, _, _ in found.sights], language)
         await message.reply_text(texts.trip(found, language), reply_markup=buttons)
         self.store.drew(chat, found.station.key)
+
+    async def _climb(self, message: Message, language: str) -> bool:
+        """A half day with a hike, if one will do. Gives whether it did."""
+        chat, news = message.chat.id, await self.outside.news()
+        never, recent = self.store.excluded(chat, HIKE), self.store.recent_hikes(chat)
+        hikes = [hike for hike in self.hikes.hikes.values() if hike.id not in never]
+        found = await trip.climb(hikes, recent, datetime.now(TAIPEI), news, self.google)
+        if found is not None:
+            await self._send_hike(message, found.outing.hike, texts.climb(found, language), language, half_day=True)
+        return found is not None
 
     def _trip_buttons(
         self, chat: int, station: Station, places: list[Place], language: str, choose: bool = False

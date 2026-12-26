@@ -9,11 +9,16 @@ import pytest
 
 from adventopia import texts
 from adventopia.google import Google, Hours, Restaurant, Silent
+from adventopia.hikes import load as load_hikes
+from adventopia.outside import News
 from adventopia.places import NIGHT_MARKET, Place, Station, load
-from adventopia.trip import ASKED, BY_LIGHT, HALF_DAY, STATIONS, Trip, setting_off, trip, visit
-from tests.weather import MONDAY  # 9:00 on 2 November 2026; the sun sets at 17:13
+from adventopia.trip import ASKED, BY_LIGHT, HALF_DAY, LONGEST, STATIONS, Climb, Trip, climb, setting_off, trip, visit
+from adventopia.when import DARK
+from tests.weather import MONDAY, forecast  # 9:00 on 2 November 2026; the sun sets at 17:13
 
 ALL = load().stations
+HIKES = load_hikes().hikes
+FINE = News(forecast(), (), (), ())
 LINK = "https://maps.google.com/?cid=1"
 
 
@@ -181,6 +186,69 @@ def test_there_is_a_half_day_at_any_hour(hour: int) -> None:
     assert len({found.station.key for found in found_}) > 20
 
 
+# ---- With a hike ----
+
+
+def up(
+    *ids: str, now: datetime = MONDAY, news: News = FINE, google: Google | None = None, recent: Sequence[str] = ()
+) -> Climb | None:
+    """A half day with one of these hikes, or of all."""
+    return asyncio.run(climb([HIKES[id] for id in ids or HIKES], recent, now, news, google))
+
+
+@pytest.mark.parametrize("hour", range(24))
+def test_a_hike_is_on_the_half_days_own_day_or_not_at_all(hour: int) -> None:
+    now = clock(hour, 5)
+    start = setting_off(now)
+    found = [up(now=now) for _ in range(50)]
+    if 15 <= hour < 17:  # today, but it would get dark
+        assert not any(found)
+        return
+    for one in found:
+        assert one is not None and one.outing.hike.time <= LONGEST and one.meal is None
+        window = one.outing.window
+        assert window.day == start.date() and start <= window.last and window.last + one.outing.hike.time <= window.down
+        assert one.outing.skipped == ((DARK,) if hour >= 17 else ())
+    assert len({one.outing.hike.id for one in found if one}) > 5 or hour == 14  # when only the shortest will do
+
+
+def test_a_station_does_as_well_as_a_wet_hike_or_a_recent_one() -> None:
+    assert up("hushan") is not None
+    assert up("hushan", recent=["hushan"]) is None
+    assert up("nangangshan") is None  # nearly four hours
+    for news in (
+        News(forecast(rain=range(0, 96, 3)), (), (), ()),
+        News(forecast(rain=range(24)), (), (), ()),  # tomorrow would do, but the half day is today
+        News(forecast(storm=[9]), (), (), ()),
+        News(None, (), (), ()),
+    ):
+        assert up(news=news) is None
+
+
+def test_the_meal_is_after_the_hike_and_before_the_last_bus_home() -> None:
+    def meal(id: str, opens: datetime, closes: datetime, now: datetime = MONDAY) -> Any:
+        found = up(id, now=now, google=Fake(None, [Restaurant("麵", "麵店", "noodle shop", LINK, ((opens, closes),))]))
+        assert found is not None
+        return found.meal and found.meal[1]
+
+    # Down from 竹子湖 at 11:50 at the earliest, and the half day ends at 15:00.
+    assert meal("zhuzihu", clock(8), clock(12, 40)) is None and meal("zhuzihu", clock(14, 10), clock(21)) is None
+    assert meal("zhuzihu", clock(8), clock(13)).closes == clock(13)
+    assert meal("zhuzihu", clock(12), clock(21)).opens == clock(12)
+    # From 14:30 on it ends at 19:30, but the last bus there leaves its terminal at 19:00, and the one in 天母 at 23:15.
+    dinner = clock(18, 15), clock(22), clock(13, 30)
+    assert meal("zhuzihu", *dinner) is None and meal("tianmu", *dinner).opens == clock(18, 15)
+
+
+def test_once_the_rain_is_over_the_half_day_begins_later() -> None:
+    noodles = Restaurant("麵", "麵店", "noodle shop", LINK, ((clock(17), clock(21)),))
+    found = up("xianjiyan", news=News(forecast(rain=[9]), (), (), ()), google=Fake(None, [noodles]))
+    assert found is not None and found.outing.window.first == clock(12)
+    assert found.meal is None  # it ends at 17:00
+    found = up("xianjiyan", news=News(forecast(rain=[9, 12]), (), (), ()), google=Fake(None, [noodles]))
+    assert found is not None and found.outing.window.first == clock(15) and found.meal is not None
+
+
 # ---- What it says ----
 
 
@@ -233,3 +301,50 @@ def test_a_half_day_in_english_for_tomorrow_without_google() -> None:
         "In any order: what closes first is at the top.",
         "Opening hours aren't checked: look at Google Maps before you go.",
     ]
+
+
+def test_a_half_day_with_a_hike_in_chinese() -> None:
+    found = up("zhuzihu", google=Fake(None, [Restaurant("<土>雞", "台菜", "x", LINK, ((clock(11), clock(14, 30)),))]))
+    assert found is not None
+    text = texts.climb(found, "zh")
+    assert bare(text) == [
+        "⛰️ 半日遊：竹子湖",
+        found.outing.hike.why,
+        "",
+        "📅 今天 11/2（一）",
+        "🕘 最晚 14:50 起登，天黑前下山（日落 17:13）",
+        "🌧 降雨機率 09–12 10% · 12–15 10% · 15–18 10%",
+        "",
+        bare(texts.hike(found.outing, "zh"))[7],
+        bare(texts.hike(found.outing, "zh"))[8],
+        "回：竹子湖派出所 → 🚌 小8 → 🔴 石牌 R19 · 約 35 分鐘一班 · 末班車 19:00 從起點站發車",
+        "4.7 公里 · 爬升 150 公尺 · 約 1 小時 50 分，含休息",
+        "",
+        "🍜 下山後：<土>雞 · 台菜 · 14:30 關門",
+        "",
+        "📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。",
+        "有一段在陽明山國家公園，也請看園方的公告（近半年的沒提到這些步道）。",
+        "營業時間與餐廳來自 Google Maps，出發前再看一次。",
+    ]
+    assert f'🍜 下山後：<a href="{LINK}">&lt;土&gt;雞</a>' in text
+
+
+def test_a_half_day_with_a_hike_in_english_without_google() -> None:
+    for google in (None, Fake(None, Silent())):
+        found = up("zhuzihu", google=google, now=clock(20))
+        assert found is not None
+        text = texts.climb(found, "en")
+        assert "🍜 After the hike: something to eat near Shipai 石牌" in bare(text) and "Google Maps" not in text
+        assert "query=restaurants+%E6%8D%B7%E9%81%8B%E7%9F%B3%E7%89%8C%E7%AB%99" in text  # 捷運石牌站
+        assert "📅 It's too late to be down before dark today, so it's for tomorrow, Tuesday 3 November" in bare(text)
+
+
+def test_every_hike_makes_a_message_that_telegram_takes() -> None:
+    for id, hike in HIKES.items():
+        found = up(id, google=Fake(None, [NOODLES]), now=clock(20))
+        if hike.closed or hike.time > LONGEST:
+            assert found is None, id
+            continue
+        assert found is not None, id
+        for language in ("zh", "en"):
+            assert len(texts.climb(found, language)) < 4096, id

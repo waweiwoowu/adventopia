@@ -1,6 +1,6 @@
-"""What Google Maps knows, for the half days only: when a place is open, and where to eat near it. Google gets the names
-and points of the places in places.json, and nothing about who asks. What it says goes into the message and is kept
-nowhere, as its terms ask."""
+"""What Google Maps knows, for the half days only: when a place is open, and where to eat near it or where a hike ends.
+Google gets the names and points in places.json and hikes.json, and nothing about who asks. What it says goes into the
+message and is kept nowhere, as its terms ask."""
 
 import asyncio
 import logging

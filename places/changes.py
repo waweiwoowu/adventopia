@@ -59,6 +59,9 @@ def hikes_(old: Data, new: Data) -> list[str]:
             if was[end]["every"] != now[end]["every"]:
                 lines = "/".join(chinese for chinese, _ in now[end]["lines"])
                 says.append(f"{lines} at the {end} came every {was[end]['every']} minutes, now {now[end]['every']}")
+        if was["end"]["last"] != now["end"]["last"]:
+            last = [end["last"] or "none" for end in (was["end"], now["end"])]
+            says.append(f"the last bus home left its terminal at {last[0]}, now {last[1]}")
         if says:
             found.append(f"- **{now['name']}:** {'; '.join(says)}")
     return found

@@ -4,7 +4,7 @@ last change."""
 import csv
 import json
 import re
-from datetime import date
+from datetime import date, time
 from importlib.resources import files
 from pathlib import Path
 
@@ -62,6 +62,8 @@ def test_each_begins_and_ends_at_a_metro_station_or_a_bus_that_often_goes_there(
         for end in (hike.start, hike.end):
             assert end.codes and all(line_of(code) in LINES for code in end.codes), hike.name
             assert 0 < end.every <= 60 if end.lines else (end.every, end.name) == (0, end.station), hike.name
+            assert (end.last is not None) == bool(end.lines and end is hike.end), hike.name
+            assert end.last is None or end.last >= time(19), hike.name  # so nobody who is down before dark misses it
             assert 24.95 < end.at[0] < 25.2 and 121.45 < end.at[1] < 121.65, hike.name
 
 

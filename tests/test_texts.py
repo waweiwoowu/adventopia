@@ -126,7 +126,8 @@ def test_a_hike_in_english_by_bus_in_the_park_on_another_day() -> None:
         "· about every 5 min",
         "Walk: Hengling Old Trail 橫嶺古道 → Hongtan Shrine 紅檀 → Banling Trail 半嶺步道 → Langan Bridge Fude Temple "
         "欄杆橋頭福德宮",
-        "Back: Xingyi Road Hot Springs 行義路溫泉區 → 🚌 508 Shuttle 508區 → 🔴 Shipai 石牌 R19 · about every 5 min",
+        "Back: Xingyi Road Hot Springs 行義路溫泉區 → 🚌 508 Shuttle 508區 → 🔴 Shipai 石牌 R19 · about every 5 min "
+        "· the last one leaves its terminal at 21:45",
         "3.9 km · 110 m up · about 1 h 50 min with breaks",
         "",
         "📋 Nobody checked whether the trail is open: before you go, look at the city's notices (I can't read them "
