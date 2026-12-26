@@ -5,6 +5,7 @@ import random
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import TypeGuard
 
 from adventopia.hikes import Hike
 from adventopia.outside import News, Notice
@@ -77,9 +78,13 @@ class Outing:
     park: tuple[Notice, ...] | None  # and the national park's
 
 
-def hike(hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News) -> Outing | None:
+def hike(
+    hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News, half_day: datetime | None = None
+) -> Outing | None:
     """A hike on the first day that has one: a dry day if there is one, or else a day with rain, but never with a storm.
-    It isn't one of the chat's recent ones unless nothing else is left. None if no day will do, or nobody knows."""
+    It isn't one of the chat's recent ones unless nothing else is left. None if no day will do, or nobody knows.
+
+    For a `half_day` that begins then, it's only on that day, dry, and not a recent one: a station does as well."""
     if news.forecast is None or news.alerts is None:
         return None
     forecast, alerts = news.forecast, news.alerts
@@ -96,23 +101,27 @@ def hike(hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News
         closed = one.closed is not None and day <= one.closed
         return CLOSED if closed else window(one, day, now, forecast, alerts, dry)
 
-    for again in (False, True):
-        left = [one for one in open_ if again or one.id not in recent]
-        for dry in (True, False):
-            for ahead, day in enumerate(days):
-                looks = {one: look(one, day, dry) for one in left if dry or not one.note}
-                if fits := [(one, seen) for one, seen in looks.items() if isinstance(seen, Window)]:
-                    one, seen = random.choice(fits)
-                    return Outing(
-                        hike=one,
-                        window=seen,
-                        today=today,
-                        skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
-                        wet=not dry,
-                        alerts=tuple(a for a in alerts if a.start < seen.down and a.end > seen.first),
-                        notices=named[one][0],
-                        park=named[one][1],
-                    )
+    def fits(seen: Window | str) -> TypeGuard[Window]:
+        return isinstance(seen, Window) and (half_day is None or seen.last >= half_day)
+
+    tries = [(again, dry) for again in (False, True) for dry in (True, False)] if half_day is None else [(False, True)]
+    for again, dry in tries:
+        left = [one for one in open_ if (again or one.id not in recent) and (dry or not one.note)]
+        for ahead, day in enumerate(days):
+            if half_day is not None and day != half_day.date():
+                continue
+            if found := [(one, seen) for one in left if fits(seen := look(one, day, dry))]:
+                one, seen = random.choice(found)
+                return Outing(
+                    hike=one,
+                    window=seen,
+                    today=today,
+                    skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
+                    wet=not dry,
+                    alerts=tuple(a for a in alerts if a.start < seen.down and a.end > seen.first),
+                    notices=named[one][0],
+                    park=named[one][1],
+                )
     return None
 
 

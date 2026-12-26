@@ -1,5 +1,5 @@
-"""A half day out: a station, one or two of its places, and something to eat, in a loose order. It names only what won't
-wait: when a place closes or opens, and the sunset."""
+"""A half day out: a station, one or two of its places, and something to eat, in a loose order; or a hike, and something
+to eat after it. It names only what won't wait: when a place closes or opens, the sunset, and the last bus home."""
 
 import asyncio
 import random
@@ -8,7 +8,10 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
 from adventopia import draw
+from adventopia.draw import Outing
 from adventopia.google import Google, Hours, Restaurant, Silent
+from adventopia.hikes import Hike, Point
+from adventopia.outside import News
 from adventopia.places import NIGHT_MARKET, Place, Station
 from adventopia.when import AWAY, TAIPEI, sunset
 
@@ -23,6 +26,9 @@ SUNSETS = BY_LIGHT | {"water"}
 SIGHTS = 2
 ASKED = 4  # places at a station, at most: each costs a request to Google
 STATIONS = 3  # that it tries, if all is closed
+CLIMBS = 0.25  # how often it's a hike, if one will do
+RIDE = timedelta(hours=1)  # on the way home, with the wait for the bus
+LONGEST = HALF_DAY - STAY - RIDE  # a hike that leaves the time for a meal
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,14 @@ class Trip:
         return self.meal is not None or any(visit.known for _, _, visit in self.sights)
 
 
+@dataclass(frozen=True)
+class Climb:
+    """A half day with a hike."""
+
+    outing: Outing
+    meal: tuple[Restaurant, Visit] | None  # near its end; None if Google named none
+
+
 def setting_off(now: datetime) -> datetime:
     """An hour from now, or tomorrow morning if that's too late for half a day."""
     now = now.astimezone(TAIPEI)
@@ -69,10 +83,10 @@ def setting_off(now: datetime) -> datetime:
     return max(morning, now + AWAY)
 
 
-def visit(kind: str, hours: Hours | None, start: datetime) -> Visit | None:
-    """When to be at a place of that kind in the half day from `start` on. None if it isn't open long enough. If nobody
-    knows its hours, only what its kind says counts."""
-    day, end = start.date(), start + HALF_DAY
+def visit(kind: str, hours: Hours | None, start: datetime, end: datetime | None = None) -> Visit | None:
+    """When to be at a place of that kind in the half day from `start` on, or until `end`. None if it isn't open long
+    enough. If nobody knows its hours, only what its kind says counts."""
+    day, end = start.date(), end or start + HALF_DAY
     evening, soon = (datetime.combine(day, clock, TAIPEI) for clock in (EVENING, SOON))
     dark = sunset(day) if kind in SUNSETS else None
     for opens, closes in ((start, end + HALF_DAY),) if hours is None else hours:
@@ -115,8 +129,26 @@ async def trip(
             found = Trip(station, now.astimezone(TAIPEI).date(), start, tuple(sights), None)
             if found.market or google is None:
                 return found
-            return replace(found, meal=await _meal(sights[-1][0], start, google))
+            return replace(found, meal=await _meal(sights[-1][0].at, start, start + HALF_DAY, google))
     return None
+
+
+async def climb(
+    hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News, google: Google | None
+) -> Climb | None:
+    """A half day with a hike that isn't one of the chat's recent ones, and a meal where it ends, before the last bus
+    home. None if no hike will do then."""
+    start = setting_off(now)
+    outing = draw.hike([one for one in hikes if one.time <= LONGEST], recent, now, news, start)
+    if outing is None:
+        return None
+    if google is None:
+        return Climb(outing, None)
+    start, last = max(start, outing.window.first), outing.hike.end.last
+    down, end = start + outing.hike.time, start + HALF_DAY
+    if last is not None:
+        end = min(end, datetime.combine(start.date(), last, TAIPEI))
+    return Climb(outing, await _meal(outing.hike.end.at, down, end, google))
 
 
 def _possible(station: Station, start: datetime, without: Collection[str]) -> list[tuple[Place, int]]:
@@ -152,12 +184,12 @@ async def _open(
     return found, google
 
 
-async def _meal(place: Place, start: datetime, google: Google) -> tuple[Restaurant, Visit] | None:
-    """A restaurant near the place, surely open."""
+async def _meal(at: Point, start: datetime, end: datetime, google: Google) -> tuple[Restaurant, Visit] | None:
+    """A restaurant near the point, surely open for long enough between the two."""
     try:
-        restaurants = await google.restaurants(place.at)
+        restaurants = await google.restaurants(at)
     except Silent:
         return None
-    seen = [(one, visit("restaurant", one.hours, start)) for one in restaurants if one.hours is not None]
+    seen = [(one, visit("restaurant", one.hours, start, end)) for one in restaurants if one.hours is not None]
     fits = [(one, when) for one, when in seen if when is not None]
     return random.choice(fits) if fits else None

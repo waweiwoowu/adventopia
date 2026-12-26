@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from importlib.resources import files
 from typing import Any
 
@@ -21,6 +21,9 @@ class End:
     codes: tuple[str, ...]
     lines: tuple[tuple[str, str], ...]  # the buses, in Chinese and English; none at a station
     every: int  # minutes between two of them, on the day with the fewest
+    last: (
+        time | None
+    )  # when the last one home leaves its first stop, on the day when that's earliest; None at the start
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,8 @@ def load(text: str | None = None) -> Hikes:
 
     def end(row: dict[str, Any]) -> End:
         lines = tuple((chinese, english) for chinese, english in row["lines"])
-        return End(**{**row, "at": tuple(row["at"]), "codes": tuple(row["codes"]), "lines": lines})
+        last = time.fromisoformat(row["last"]) if row["last"] else None
+        return End(**{**row, "at": tuple(row["at"]), "codes": tuple(row["codes"]), "lines": lines, "last": last})
 
     hikes = [
         Hike(

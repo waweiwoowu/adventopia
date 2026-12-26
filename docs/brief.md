@@ -35,6 +35,8 @@ A Telegram bot in Docker that draws a station:
 - **It names only what won't wait:** when a place closes or opens, and the sunset. No timetable.
 - **Open for at least an hour** of the five from when you can be there, by Google Maps. After 17:00 it's for tomorrow.
 - **A night market is the meal.** Otherwise it's one of the restaurants near the last place.
+- **One in four is a hike** of up to three hours, if one is dry and light then, with something to eat where it ends.
+- **The last bus home:** the timetable says when it leaves its first stop. The meal is before that.
 - **Without a key, or if Google is silent,** it still draws, and says that nobody checked the hours.
 
 ## Done when
@@ -46,7 +48,6 @@ A Telegram bot in Docker that draws a station:
 
 ## Not now
 
-- A hike in a half day, with the last bus home.
 - A vote in the group, typed wishes.
 
 ## Never

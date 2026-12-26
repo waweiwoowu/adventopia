@@ -55,6 +55,13 @@ def test_a_hike_is_left_out_and_comes_back(hikes: Any) -> None:
     assert hikes_(hikes, HIKES) == [f"- **Hikes that are back, or new:** {gone['name']}"]
 
 
+def test_the_last_bus_home_changes(hikes: Any) -> None:
+    hike = next(hike for hike in hikes["hikes"] if hike["end"]["lines"])
+    was, hike["end"]["last"] = hike["end"]["last"], "19:10"
+    says = f"- **{hike['name']}:** the last bus home left its terminal at {was}, now 19:10"
+    assert hikes_(HIKES, hikes) == [says]
+
+
 def test_a_hikes_bus_and_way_change(hikes: Any) -> None:
     hike = next(hike for hike in hikes["hikes"] if hike["start"]["lines"])
     bus, was = hike["start"]["lines"][0][0], hike["start"]["every"]

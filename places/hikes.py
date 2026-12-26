@@ -17,7 +17,7 @@ joins a few of them into a hike. It says what only a person can say:
 
 The rest is measured: the way and its length by OSRM, on the map of places/build.py; the climb on the Interior
 Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minutes' rest an hour; and how often the
-buses come, by the city's timetable.
+buses come, and when the last one home sets off, by the city's timetable.
 
 It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, or if the way is
 closed or hard to find. The same goes for a rope or a climb on a hike without a note. With --unattended, as
@@ -79,6 +79,7 @@ class End:
     codes: list[str]
     lines: list[tuple[str, str]]  # the buses, in Chinese and English
     every: int  # minutes between two of them, on the day with the fewest
+    last: str  # when the last one home leaves its first stop, as places.hikes has it; empty at the start
 
 
 # ---- The buses ----
@@ -119,22 +120,26 @@ class Buses:
                 times = (row["StartTime"], row["EndTime"], apart)
                 self._times[row["PathAttributeId"], row["DateValue"]].append(times)
 
-    def ride(self, lines: list[str], stop: str, station: Station, up: bool) -> tuple[Point, list[tuple[str, str]], int]:
+    def ride(
+        self, lines: list[str], stop: str, station: Station, up: bool
+    ) -> tuple[Point, list[tuple[str, str]], int, str]:
         """Where the stop is, the lines' names, and the minutes between two buses, all lines together, on the day of
-        the week with the fewest. `up` is from the station to the stop."""
+        the week with the fewest. Then when the last of them leaves its first stop, on the day when that's earliest: the
+        timetable doesn't say when it gets to this one, which is later. `up` is from the station to the stop."""
         places: list[Point] = []
         names = []
-        a_day = [0.0] * 7
+        a_day, lasts = [0.0] * 7, [""] * 7
         for line in lines:
             serves = [variant for variant in self._variants[line] if self._goes(variant, stop, station, up, places)]
             counts = [sum(self._departures(variant, str(day)) for variant in serves) for day in range(1, 8)]
-            last = min(max((self._last(variant, str(day)) for variant in serves), default="") for day in range(1, 8))
-            if min(counts) < 1 or (last < DAY[1] and not up):
+            last = [max((self._last(variant, str(day)) for variant in serves), default="") for day in range(1, 8)]
+            if min(counts) < 1 or (min(last) < DAY[1] and not up):
                 raise SystemExit(f"{line} doesn't run between {station.name} and {stop} all day, every day")
             a_day = [total + count for total, count in zip(a_day, counts, strict=True)]
+            lasts = [max(both) for both in zip(lasts, last, strict=True)]
             english = self._variants[line][serves[0]]
             names.append((line, re.sub(r"(?<=\d)(?=[A-Z][a-z])", " ", english)))
-        return places[0], names, max(5, 5 * round(720 / min(a_day) / 5))
+        return places[0], names, max(5, 5 * round(720 / min(a_day) / 5)), f"{min(lasts)[:2]}:{min(lasts)[2:]}"
 
     def _goes(self, variant: int, stop: str, station: Station, up: bool, places: list[Point]) -> bool:
         """Whether it calls at the two in that order. Adds the stop's place."""
@@ -314,14 +319,15 @@ def end(text: str, start: bool, near: Point, stations: dict[str, Station], buses
         raise SystemExit(f"Neither a metro station nor a ride: {text}")
     name, english = station.name, station.english
     lines: list[tuple[str, str]] = []
-    every = 0
+    every, last = 0, ""
     if len(parts) == 1:
         at = min(station.points, key=lambda part: metres(part, near))
     else:
         name, english = named(parts[-1 if start else 0])
-        at, lines, every = buses.ride(parts[1].split(), name, station, start)
+        at, lines, every, last = buses.ride(parts[1].split(), name, station, start)
     at = (round(at[0], 5), round(at[1], 5))  # to the metre
-    return End(name, english, at, station.name, station.english, sorted(station.codes), lines, every)
+    home = "" if start else last
+    return End(name, english, at, station.name, station.english, sorted(station.codes), lines, every, home)
 
 
 @dataclass
