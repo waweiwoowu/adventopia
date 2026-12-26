@@ -71,7 +71,7 @@ class Google:
         question = {"includedPrimaryTypes": ["restaurant"], "locationRestriction": {"circle": circle}}
         return tuple(
             Restaurant(
-                name=found["displayName"]["text"],
+                name=re.split(r"(?<=.)\s*[｜|]", found["displayName"]["text"])[0],  # after that come advertisements
                 kind=found.get("primaryTypeDisplayName", {}).get("text", "餐廳"),
                 kind_english=found.get("primaryType", "restaurant").replace("_", " "),
                 link=found["googleMapsUri"],

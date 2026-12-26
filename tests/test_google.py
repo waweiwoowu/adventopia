@@ -135,9 +135,12 @@ def test_a_places_hours_are_those_of_the_same_name_nearby(api: Api) -> None:
 def test_the_restaurants_near_a_place(api: Api) -> None:
     link = "https://maps.google.com/?cid=1"
     kind = {"primaryType": "taiwanese_restaurant", "primaryTypeDisplayName": {"text": "台灣餐廳"}}
-    api.places = [found("麵", TUESDAY, googleMapsUri=link, **kind), found("飯", googleMapsUri=link)]
+    api.places = [
+        found("麵 Noodles ｜包場｜抓周", TUESDAY, googleMapsUri=link, **kind),
+        found("飯", googleMapsUri=link),
+    ]
     noodles, rice = ask(api, "restaurants", MUSEUM.at)
-    assert noodles == Restaurant("麵", "台灣餐廳", "taiwanese restaurant", link, ((at(5, 9, 30), at(5, 17)),))
+    assert noodles == Restaurant("麵 Noodles", "台灣餐廳", "taiwanese restaurant", link, ((at(5, 9, 30), at(5, 17)),))
     assert rice == Restaurant("飯", "餐廳", "restaurant", link, None)
     ((path, _, _, question),) = api.asked
     assert path == "/v1/places:searchNearby" and question["includedPrimaryTypes"] == ["restaurant"]
