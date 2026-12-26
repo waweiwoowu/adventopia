@@ -34,6 +34,11 @@ class Visit:
     closes: datetime | None  # if that won't wait
     sunset: datetime | None  # the same
 
+    @property
+    def until(self) -> datetime:
+        """What comes first of the two, or the end of time: what won't wait is named first."""
+        return min((when for when in (self.closes, self.sunset) if when), default=datetime.max.replace(tzinfo=TAIPEI))
+
 
 @dataclass(frozen=True)
 class Trip:
@@ -106,7 +111,7 @@ async def trip(
         walks.sort(key=lambda walk: walk[0].stars, reverse=True)  # the great ones first
         sights, google = await _open(walks[:ASKED], start, google)
         if _enough([place for place, _, _ in sights]):
-            sights.sort(key=lambda sight: _until(sight[2], start))
+            sights.sort(key=lambda sight: sight[2].until)
             found = Trip(station, now.astimezone(TAIPEI).date(), start, tuple(sights), None)
             if found.market or google is None:
                 return found
@@ -156,8 +161,3 @@ async def _meal(place: Place, start: datetime, google: Google) -> tuple[Restaura
     seen = [(one, visit("restaurant", one.hours, start)) for one in restaurants if one.hours is not None]
     fits = [(one, when) for one, when in seen if when is not None]
     return random.choice(fits) if fits else None
-
-
-def _until(visit: Visit, start: datetime) -> datetime:
-    """What won't wait comes first."""
-    return min((when for when in (visit.closes, visit.sunset) if when), default=start + 2 * HALF_DAY)
