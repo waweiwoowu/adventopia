@@ -5,28 +5,33 @@ import os
 import re
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from telegram import Update
 from telegram.error import InvalidToken
 
-from adventopia import hikes, outside, places
+from adventopia import google, hikes, outside, places
 from adventopia.bot import Bot
 from adventopia.store import Store
+from adventopia.when import TAIPEI
 
 log = logging.getLogger("adventopia")
 ALIVE = Path(tempfile.gettempdir()) / "adventopia-alive"  # the Dockerfile's health check reads it
 
 
 class Discreet(logging.Formatter):
-    """Leaves the token out of every line, since it's in the address of each call to Telegram."""
+    """Leaves the token out of every line, since it's in the address of each call to Telegram, and Google's key too."""
 
-    def __init__(self, token: str) -> None:
+    def __init__(self, token: str, key: str = "") -> None:
         super().__init__("%(asctime)s %(levelname)s %(name)s: %(message)s")
-        self._token = token
+        self._secrets = {secret: name for secret, name in ((token, "<token>"), (key, "<key>")) if secret}
 
     def format(self, record: logging.LogRecord) -> str:
-        return super().format(record).replace(self._token, "<token>")
+        line = super().format(record)
+        for secret, name in self._secrets.items():
+            line = line.replace(secret, name)
+        return line
 
 
 def allowed_chats(setting: str) -> frozenset[int]:
@@ -42,9 +47,10 @@ def main() -> None:
         sys.exit("TELEGRAM_BOT_TOKEN is empty: @BotFather gives one when you send it /newbot")
     allowed = allowed_chats(os.environ.get("TELEGRAM_ALLOWED_CHAT_IDS", ""))
     api = os.environ.get("TELEGRAM_API_URL") or "https://api.telegram.org"
+    key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
 
     handler = logging.StreamHandler()
-    handler.setFormatter(Discreet(token))
+    handler.setFormatter(Discreet(token, key))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every call
 
@@ -54,13 +60,21 @@ def main() -> None:
     park = os.environ.get("PARK_URL") or outside.PARK
     store = Store(Path(os.environ.get("DATA_DIR", "data")) / "adventopia.db")
     log.info(
-        "%s of %s stations, and %s hikes; chats on the list: %s",
+        "%s of %s stations, and %s hikes; %s; chats on the list: %s",
         len(stations.stations),
         stations.of,
         len(hills.hikes),
+        "Google knows the hours" if key else "no key for Google, so nobody knows the hours",
         len(allowed),
     )
-    bot = Bot(stations, hills, outside.Outside(weather, notices, park), store, allowed)
+    asks = None
+    if key:
+        asks = google.Google(
+            key,
+            lambda: store.may_ask(datetime.now(TAIPEI).date(), google.FREE),
+            os.environ.get("GOOGLE_URL") or google.API,
+        )
+    bot = Bot(stations, hills, outside.Outside(weather, notices, park), asks, store, allowed)
     try:
         bot.application(token, api, ALIVE).run_polling(
             allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY],

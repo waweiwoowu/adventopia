@@ -17,8 +17,8 @@ from adventopia.places import Place, Station, load
 from adventopia.when import Alert
 from tests.weather import MONDAY, forecast
 
-MARKET = Place("1", "士林夜市", "Shilin Night Market", "night market", 3, "臺北市士林區")
-CAFE = Place("2", "A&B <咖啡>", 'A&B "Café"', "house", 2, "臺北市士林區")
+MARKET = Place("1", "士林夜市", "Shilin Night Market", "night market", 3, "臺北市士林區", (25.088, 121.524))
+CAFE = Place("2", "A&B <咖啡>", 'A&B "Café"', "house", 2, "臺北市士林區", (25.09, 121.526))
 JIANTAN = Station("劍潭", "Jiantan", ("R15",), ((MARKET, 5), (CAFE, 15)))
 
 

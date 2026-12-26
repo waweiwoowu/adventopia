@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from importlib.resources import files
 
+from adventopia.hikes import Point
+
 # A line's letters in its stations' codes, and its sign and names. In the order the stations are listed.
 LINES = {
     "BR": ("🟤", "文湖線", "Wenhu Line"),
@@ -36,6 +38,7 @@ class Place:
     kind: str
     stars: int  # 3 is worth the trip by itself, 2 is good to see when you're there
     town: str
+    at: Point
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,7 @@ class Places:
 
 def load(text: str | None = None) -> Places:
     data = json.loads(text or files(__package__).joinpath("places.json").read_text(encoding="utf-8"))
-    places = {place["id"]: Place(**place) for place in data["places"]}
+    places = {place["id"]: Place(**{**place, "at": tuple(place["at"])}) for place in data["places"]}
     stations = [
         Station(
             station["name"],

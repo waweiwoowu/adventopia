@@ -387,6 +387,7 @@ def main() -> None:
                     "kind": good[id].kind,
                     "stars": good[id].stars,
                     "town": by_id[id].town,
+                    "at": [round(degrees, 5) for degrees in by_id[id].at],  # to a metre
                 }
                 for id in shown
             ],

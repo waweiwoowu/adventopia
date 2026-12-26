@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "adventopia"
 version = "0.1.0"
-description = "A Telegram bot that draws a random MRT station in Taipei and New Taipei, or a hike on Taipei's hills."
+description = "A Telegram bot that draws a random MRT station in Taipei and New Taipei, a hike on Taipei's hills, or half a day out."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT AND ODbL-1.0" # the places and hikes are under the second: README.md

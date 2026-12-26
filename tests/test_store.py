@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
@@ -69,6 +70,16 @@ def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     assert (store.file(b"a map"), store.file(b"the map, drawn again")) == ("file-2", None)
 
 
+def test_google_gets_no_more_questions_in_a_month_than_are_free(tmp_path: Path) -> None:
+    store, day = Store(tmp_path / "db"), date(2027, 1, 1)
+    assert [store.may_ask(day, 3) for _ in range(2)] == [True, True]
+    store.close()
+    store = Store(tmp_path / "db")  # a restart doesn't make it forget
+    assert [store.may_ask(day + timedelta(days=9), 3) for _ in range(3)] == [True, False, False]
+    assert not store.may_ask(date(2027, 2, 1), 3)  # which is still January in California
+    assert [store.may_ask(date(2027, 2, 2), 3) for _ in range(3)] == [True, True, False]
+
+
 def test_it_keeps_nothing_else(tmp_path: Path) -> None:
     Store(tmp_path / "db").close()
     db = sqlite3.connect(tmp_path / "db")
@@ -77,5 +88,5 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
-    pictures = {"picture": ["hash", "file"]}
-    assert columns == {**ideas, **pictures, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}
+    others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
+    assert columns == {**ideas, **others, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}

@@ -1,8 +1,10 @@
 """What the bot remembers, in one SQLite file: each chat's last stations and hikes, what isn't for that chat, and each
 person's language. Nothing else of anybody: no names, no messages, not where anybody is, and not who said that something
-isn't for them. It also has Telegram's name for each hike's map that Telegram got."""
+isn't for them. It also has Telegram's name for each hike's map that Telegram got, and how many questions Google got on
+each day."""
 
 import sqlite3
+from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 
@@ -16,7 +18,9 @@ CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
 CREATE TABLE IF NOT EXISTS excluded (chat INTEGER, kind TEXT, idea TEXT, PRIMARY KEY (chat, kind, idea)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS asked (day TEXT PRIMARY KEY, times INTEGER NOT NULL) WITHOUT ROWID;
 """
+MONTH = timedelta(days=32)  # one more than the longest, since Google's begins at midnight in California
 STATION, PLACE, HIKE = "s", "p", "h"  # the kinds of ideas that a chat can exclude, as its buttons carry them
 
 
@@ -88,3 +92,16 @@ class Store:
         with self._db:
             row = (sha256(picture).hexdigest(), file)
             self._db.execute("INSERT OR REPLACE INTO picture (hash, file) VALUES (?, ?)", row)
+
+    def may_ask(self, today: date, free: int) -> bool:
+        """Whether Google may get one more question, and counts it: at most `free` of them in any month."""
+        with self._db:
+            self._db.execute("DELETE FROM asked WHERE day <= ?", (f"{today - MONTH}",))
+            (times,) = self._db.execute("SELECT COALESCE(SUM(times), 0) FROM asked").fetchone()
+            if times >= free:
+                return False
+            self._db.execute(
+                "INSERT INTO asked (day, times) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET times = times + 1",
+                (f"{today}",),
+            )
+        return True

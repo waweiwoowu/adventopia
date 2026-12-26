@@ -28,6 +28,15 @@ A Telegram bot in Docker that draws a station:
 - **Whether it's open:** nobody checked. It says so, with a link to the city's notices, and to the national park's for
   the five hikes that are partly in Yangmingshan. It doesn't draw a hike that they named in the last two weeks.
 
+## Third piece
+
+`/trip` draws half a day out, 半日遊: one or two places at a station and something to eat, in loose order.
+
+- **It names only what won't wait:** when a place closes or opens, and the sunset. No timetable.
+- **Open for at least an hour** of the five from when you can be there, by Google Maps. After 17:00 it's for tomorrow.
+- **A night market is the meal.** Otherwise it's one of the restaurants near the last place.
+- **Without a key, or if Google is silent,** it still draws, and says that nobody checked the hours.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
@@ -37,8 +46,7 @@ A Telegram bot in Docker that draws a station:
 
 ## Not now
 
-- **半日遊, the third:** two or three ideas in loose order, without clock times. It names only what won't wait: closing
-  time, sunset, the last bus. Hours and restaurants come from Google; you make that key then.
+- A hike in a half day, with the last bus home.
 - A vote in the group, typed wishes.
 
 ## Never
@@ -47,7 +55,7 @@ A Telegram bot in Docker that draws a station:
 - Show a place as open when nobody checked. It says so.
 - Write first, or answer strangers.
 - Keep where you are. It remembers only a chat's ideas, what isn't for it, and a person's language.
-- Cost money: it stops at Google's free amount.
+- Cost money: it stops at Google's free amount, 1,000 questions a month.
 - Put a key or a friend's id in the repo.
 
 ## Unknown
