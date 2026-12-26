@@ -1,5 +1,6 @@
 # STAGING, on this PC: the image as production will run it, with a test bot of its own.
-#   Start:  docker compose -f docker-compose.staging.yml up -d --build --wait     (waits until Telegram answers the bot)
+#   Start:  docker compose -f docker-compose.staging.yml build --build-arg "REVISION=$(git describe --always --dirty)"
+#           docker compose -f docker-compose.staging.yml up -d --wait             (waits until Telegram answers the bot)
 #   Logs:   docker compose -f docker-compose.staging.yml logs -f
 #   Stop:   docker compose -f docker-compose.staging.yml down                     (-v also deletes the database)
 name: adventopia-staging
@@ -9,8 +10,6 @@ services:
     build: .
     # Its own tag, so that a staging build never replaces the image that production runs.
     image: adventopia:candidate
-    # One test bot for all my projects: Docker refuses a second container with this name.
-    container_name: telegram-staging-bot
     env_file: .env.staging # copy .env.staging.example, and fill it in; Git ignores it
     environment:
       TZ: Asia/Taipei

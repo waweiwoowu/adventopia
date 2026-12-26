@@ -1,8 +1,10 @@
 # PRODUCTION: the bot, always on. It comes back by itself after a crash, and with Docker after a reboot.
-#   Start, or update:  docker compose up -d --build --wait --wait-timeout 90     (waits until Telegram answers the bot)
+#   Start, or update:  docker compose build --build-arg "REVISION=$(git describe --always --dirty)"
+#                      docker compose up -d --wait --wait-timeout 90             (waits until Telegram answers the bot)
 #   Logs:              docker compose logs -f
 #   Stop:              docker compose down                                       (-v also deletes the database)
 #   Go back:           git switch --detach <an older commit>, then start it
+# REVISION is the commit, for the label org.opencontainers.image.revision: it says later which version runs.
 # docker-compose.staging.yml is the rehearsal, with a test bot. Only its names, its restart and its subnet differ.
 name: adventopia
 

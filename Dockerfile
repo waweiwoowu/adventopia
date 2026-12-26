@@ -40,6 +40,9 @@ ENV DATA_DIR=/data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
   CMD ["python", "-c", "import os, time; assert time.time() - os.stat('/tmp/adventopia-alive').st_mtime < 60"]
 
-LABEL org.opencontainers.image.title="adventopia" org.opencontainers.image.licenses="MIT AND ODbL-1.0"
+# The commit that the image is built from, if the build names it. Down here, so that a new one builds nothing again.
+ARG REVISION=""
+LABEL org.opencontainers.image.title="adventopia" org.opencontainers.image.licenses="MIT AND ODbL-1.0" \
+      org.opencontainers.image.revision="$REVISION"
 ENTRYPOINT ["tini", "--"]
 CMD ["adventopia"]
