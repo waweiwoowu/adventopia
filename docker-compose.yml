@@ -3,6 +3,8 @@
 #   Logs:              docker compose logs -f
 #   Stop:              docker compose down                                       (-v also deletes the database)
 #   Go back:           git switch --detach <an older commit>, then start it
+# To see later which version runs, first set BUILDX_GIT_LABELS=1 and BUILDX_GIT_CHECK_DIRTY=1 in the environment. Docker
+# then writes the commit into the image, as the label org.opencontainers.image.revision.
 # docker-compose.staging.yml is the rehearsal, with a test bot. Only its names, its restart and its subnet differ.
 name: adventopia
 
