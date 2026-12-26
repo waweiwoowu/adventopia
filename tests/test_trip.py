@@ -212,6 +212,14 @@ def test_a_half_day_in_chinese() -> None:
     assert f'🍜 <a href="{LINK}">&lt;好&gt;麵</a>' in text
 
 
+def test_a_meal_that_closes_first_is_named_first() -> None:
+    lunch = Restaurant("午", "麵店", "noodle shop", LINK, ((clock(11), clock(14)), (clock(17), clock(21))))
+    found = go("museum", "street", google=Fake(OPEN, [lunch]), now=clock(10))
+    assert found is not None
+    names = [line.split(" · ")[0] for line in bare(texts.trip(found, "zh"))[5:8]]
+    assert names == ["🍜 午", "景0", "景1"]
+
+
 def test_a_half_day_in_english_for_tomorrow_without_google() -> None:
     found = go("museum", "park", now=clock(20))
     assert found is not None

@@ -31,7 +31,7 @@ MORE = ("primaryType", "primaryTypeDisplayName", "googleMapsUri")
 PATIENCE = 8  # seconds, since somebody waits
 AROUND = 300  # metres from our point to Google's: a street or a park is large
 NEAR = 500  # metres from the last place to the meal
-ALIKE = 0.6  # how much of two names must be the same, or Google found something else there
+ALIKE = 0.7  # how much of two names must be the same, or Google found something else there
 
 type Hours = tuple[tuple[datetime, datetime], ...]  # from when until when, in the next seven days; () if never
 
@@ -61,7 +61,7 @@ class Google:
         where = {"rectangle": {"low": low, "high": high}}
         question = {"textQuery": place.name, "pageSize": 5, "locationRestriction": where}
         for found in await self._ask("searchText", FIELDS, question):
-            if alike(place.name, found["displayName"]["text"]):
+            if alike(place, found["displayName"]["text"]):
                 return read_hours(found)
         return None
 
@@ -71,7 +71,7 @@ class Google:
         question = {"includedPrimaryTypes": ["restaurant"], "locationRestriction": {"circle": circle}}
         return tuple(
             Restaurant(
-                name=found["displayName"]["text"],
+                name=re.split(r"(?<=.)\s*[｜|]", found["displayName"]["text"])[0],  # after that come advertisements
                 kind=found.get("primaryTypeDisplayName", {}).get("text", "餐廳"),
                 kind_english=found.get("primaryType", "restaurant").replace("_", " "),
                 link=found["googleMapsUri"],
@@ -125,10 +125,15 @@ def read_hours(place: dict[str, Any]) -> Hours | None:
     )
 
 
-def alike(ours: str, googles: str) -> bool:
-    """Whether two names are of the same place."""
-    one, other = (re.sub(r"\W", "", name.replace("台", "臺")).lower() for name in (ours, googles))
-    return SequenceMatcher(None, one, other, autojunk=False).ratio() >= ALIKE
+def alike(place: Place, googles: str) -> bool:
+    """Whether Google's name is of the same place. More at its front is an owner or a district, as in 臺北市關渡宮, but
+    on a street it's a shop there. More at its end is often a part of the place, as in 迪化街十連棟."""
+    ours, theirs = (re.sub(r"\W|觀光", "", name.replace("台", "臺")).lower() for name in (place.name, googles))
+    if ours.endswith(theirs) and len(theirs) > 2:
+        return True
+    if theirs.endswith(ours) and place.kind != "street":
+        return True
+    return SequenceMatcher(None, ours, theirs, autojunk=False).ratio() >= ALIKE
 
 
 def _corners(at: Point, metres: float) -> tuple[Point, Point]:

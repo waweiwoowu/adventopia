@@ -757,6 +757,17 @@ class Proof:
             kinds.append(place["kind"])
         assert len(sights) in (1, 2) and len(meals) == ("night market" not in kinds), ideas
         assert len(ideas) >= 2, ideas
+        until = [  # when each closes, or the sun sets
+            min(
+                re.findall(
+                    r"\d\d:\d\d",
+                    " ".join(p for p in line.split(" · ") if says["closes"].strip() in p or says["sunset"] in p),
+                ),
+                default="no hurry",
+            )
+            for line in ideas
+        ]
+        assert until == sorted(until), ideas
         if googled and meals and meals[0] != says["eat"]:
             assert RESTAURANT[LONG] in meals[0] or (RESTAURANT[DAY] in meals[0] and hours((9, 17)) > 0.99), meals
             assert 'href="https://maps.google.com/?cid=7"' in message["html"], message["html"]

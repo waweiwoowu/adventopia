@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
@@ -44,18 +45,26 @@ def test_the_hours() -> None:
 
 
 @pytest.mark.parametrize(
-    ("ours", "googles", "same"),
+    ("kind", "ours", "googles", "same"),
     [
-        ("華西街觀光夜市", "華西街夜市", True),
-        ("艋舺龍山寺", "龍山寺", True),
-        ("國立臺灣博物館", "國立台灣博物館（本館）", True),
-        ("台北101", "臺北 101", True),
-        ("剝皮寮歷史街區", "龍山寺地下街", False),
-        ("大稻埕碼頭貨櫃市集", "延平河濱公園", False),
+        ("night market", "華西街觀光夜市", "臺北華西街夜市", True),
+        ("night market", "湳雅觀光夜市", "板橋湳雅夜市", True),
+        ("night market", "永和樂華夜市", "樂華夜市", True),
+        ("temple", "艋舺龍山寺", "龍山寺", True),
+        ("temple", "關渡宮", "財團法人臺北市關渡宮", True),
+        ("museum", "國立臺灣博物館", "國立台灣博物館（本館）", True),
+        ("sight", "台北101", "臺北 101", True),
+        ("street", "華新街（緬甸街）", "緬甸街", True),
+        ("street", "鶯歌老街", "鶯歌陶瓷老街", True),
+        ("street", "迪化街", "迪化街十連棟", False),  # a building there
+        ("street", "永康街", "好吃牛肉麵 永康街", False),
+        ("park", "大安森林公園", "大安森林公園地下停車場2號出口", False),
+        ("street", "剝皮寮歷史街區", "龍山寺地下街", False),
+        ("water", "大稻埕碼頭貨櫃市集", "延平河濱公園", False),
     ],
 )
-def test_whether_google_found_the_same_place(ours: str, googles: str, same: bool) -> None:
-    assert alike(ours, googles) == same
+def test_whether_google_found_the_same_place(kind: str, ours: str, googles: str, same: bool) -> None:
+    assert alike(replace(MUSEUM, name=ours, kind=kind), googles) == same
 
 
 class Api(HTTPServer):
@@ -126,9 +135,12 @@ def test_a_places_hours_are_those_of_the_same_name_nearby(api: Api) -> None:
 def test_the_restaurants_near_a_place(api: Api) -> None:
     link = "https://maps.google.com/?cid=1"
     kind = {"primaryType": "taiwanese_restaurant", "primaryTypeDisplayName": {"text": "台灣餐廳"}}
-    api.places = [found("麵", TUESDAY, googleMapsUri=link, **kind), found("飯", googleMapsUri=link)]
+    api.places = [
+        found("麵 Noodles ｜包場｜抓周", TUESDAY, googleMapsUri=link, **kind),
+        found("飯", googleMapsUri=link),
+    ]
     noodles, rice = ask(api, "restaurants", MUSEUM.at)
-    assert noodles == Restaurant("麵", "台灣餐廳", "taiwanese restaurant", link, ((at(5, 9, 30), at(5, 17)),))
+    assert noodles == Restaurant("麵 Noodles", "台灣餐廳", "taiwanese restaurant", link, ((at(5, 9, 30), at(5, 17)),))
     assert rice == Restaurant("飯", "餐廳", "restaurant", link, None)
     ((path, _, _, question),) = api.asked
     assert path == "/v1/places:searchNearby" and question["includedPrimaryTypes"] == ["restaurant"]

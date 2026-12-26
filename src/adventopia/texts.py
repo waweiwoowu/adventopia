@@ -3,7 +3,7 @@
 import math
 import re
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from html import escape, unescape
 from urllib.parse import urlencode
 
@@ -236,13 +236,15 @@ def trip(trip: Trip, language: str) -> str:
     for place, minutes, visit in trip.sights:
         moon = "🌙 " if place.kind == NIGHT_MARKET else ""
         name = _link(on_the_map(place), _named(place, language))
-        ideas.append(" · ".join([f"{moon}{name}", says["minutes"].format(minutes), *when(visit)]))
+        ideas.append((visit.until, " · ".join([f"{moon}{name}", says["minutes"].format(minutes), *when(visit)])))
     if trip.meal is not None:
         restaurant, visit = trip.meal
         kind = _safe(restaurant.kind if chinese else restaurant.kind_english)
-        ideas.append(" · ".join([f"🍜 {_link(restaurant.link, _safe(restaurant.name))}", kind, *when(visit)]))
+        meal = [f"🍜 {_link(restaurant.link, _safe(restaurant.name))}", kind, *when(visit)]
+        ideas.append((visit.until, " · ".join(meal)))
+        ideas.sort(key=lambda idea: idea[0])  # it may close before the sights do
     elif not trip.market:
-        ideas.append(f"🍜 {_link(food(trip.station, language), says['eat'])}")
+        ideas.append((datetime.max, f"🍜 {_link(food(trip.station, language), says['eat'])}"))
 
     day = _day(trip.start.date(), trip.today, language)
     title = says["half_day"].format(f"<b>{_named(trip.station, language)}</b>")
@@ -253,7 +255,7 @@ def trip(trip: Trip, language: str) -> str:
             if trip.start.date() == trip.today
             else says["later"].format(why=says["too_late"], day=day)
         ],
-        ideas,
+        [idea for _, idea in ideas],
         [says["loose"], f"<i>{says['googled' if trip.googled else 'unchecked']}</i>"],
     ]
     return "\n\n".join("\n".join(part) for part in parts)
