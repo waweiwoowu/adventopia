@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.google import Restaurant
 from adventopia.hikes import End, Hike, Hikes, Point, Stop
+from adventopia.metro import Ride, Way
 from adventopia.outside import PARK_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
 from adventopia.trip import Climb, Trip, Visit
@@ -19,23 +20,43 @@ CHINESE, ENGLISH = "zh", "en"
 SAYS = {
     CHINESE: {
         "minutes": "走路約 {} 分鐘",
+        "nothing": "走路 15 分鐘內沒有特別推薦的景點。",
         "unchecked": "營業時間沒有查，出發前請看 Google 地圖。",
         "again": "🎲 再抽一站",
         "others": "🔄 換別的景點",
         "food": "🍜 附近吃什麼",
+        "choose": "🚇 選一站",
+        "lines": "🚇 選一條線：",
+        "stations": "{line}\n選一站。⛰️ 是有山可爬的站，其他站我會找最近的山。",
+        "other_lines": "⬅️ 其他路線",
+        "trip_here": "🧭 半日遊",
+        "nearest_trip": "🧭 最近的半日遊",
+        "further_trip": "🧭 再遠一點",
+        "hike_here": "⛰️ 爬山",
+        "nearest_hike": "⛰️ 最近的山",
+        "further_hike": "⛰️ 再遠一點",
+        "from": "🚇 從{station}：{ride}",
+        "ride": "（{}）",
+        "stop": "{} 站",
+        "stops": "{} 站",
+        "change": "，轉乘 {} 次",
+        "changes": "，轉乘 {} 次",
+        "instead": "本來是{what}，但{why}。",
         "no_longer": "「不適合我們」已經拿掉了。不想去的話，再抽一次就好。",
         "first": "🎲 抽一站",
         "help": "🎲 大台北 {of} 個捷運與輕軌站，值得跑一趟的有 {worth} 個。我抽一站，附上走路 15 分鐘內的景點。"
         "🌙 是夜市。\n"
         "⛰️ 台北市 {trails} 條登山步道裡的 {used} 條，排成 {hikes} 條捷運或公車到得了的路線。我抽一條，"
         "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n"
-        "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n\n"
-        "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/lang switch to English\n\n"
+        "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n"
+        "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。\n\n"
+        "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/lang switch to English\n\n"
         "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
         "draw": "抽一個捷運站",
         "hike": "抽一座山",
+        "mrt": "選一個捷運站",
         "lang": "中文 / English",
         "start": "說明與資料來源",
         "first_hike": "⛰️ 抽一座山",
@@ -56,6 +77,9 @@ SAYS = {
         "not_storm": "可能有雷雨或大雨",
         "not_warning": "有氣象署的警特報",
         "not_closed": "步道還沒開放",
+        "not_noticed": "步道剛有公告",
+        "not_weather": "這三天天氣都不合適",
+        "not_now": "這段時間沒有適合的景點",
         "by": "🕘 最晚 <b>{last}</b> 起登，",
         "between": "🕘 等雨過，<b>{first}</b> 到 <b>{last}</b> 之間起登，",
         "before_dark": "天黑前下山（日落 {sunset}）",
@@ -93,14 +117,32 @@ SAYS = {
         "eat_at": "{}站附近吃點東西",
         "loose": "順序隨意，先關的排在前面。",
         "googled": "營業時間與餐廳來自 Google Maps，出發前再看一次。",
-        "no_trip": "抽了幾站，這段時間都沒有開著的景點。",
+        "no_trip": "看了幾站，這段時間都沒有開著的景點。",
     },
     ENGLISH: {
         "minutes": "{} min walk",
+        "nothing": "There's no place that I'd recommend within 15 minutes on foot.",
         "unchecked": "Opening hours aren't checked: look at Google Maps before you go.",
         "again": "🎲 Another station",
         "others": "🔄 Other places",
         "food": "🍜 Food nearby",
+        "choose": "🚇 Choose a station",
+        "lines": "🚇 Choose a line:",
+        "stations": "{line}\nChoose a station. ⛰️ has a hike of its own, and for the others I look for the nearest.",
+        "other_lines": "⬅️ Other lines",
+        "trip_here": "🧭 Half a day here",
+        "nearest_trip": "🧭 Nearest half day",
+        "further_trip": "🧭 A bit farther",
+        "hike_here": "⛰️ Hike here",
+        "nearest_hike": "⛰️ Nearest hike",
+        "further_hike": "⛰️ A bit farther",
+        "from": "🚇 From {station}: {ride}",
+        "ride": " ({})",
+        "stop": "{} stop",
+        "stops": "{} stops",
+        "change": ", {} change",
+        "changes": ", {} changes",
+        "instead": "It would have been {what}, but {why}.",
         "no_longer": "“Not for us” is gone. If you don't like an idea, just draw again.",
         "first": "🎲 Draw a station",
         "help": "🎲 Greater Taipei has {of} metro and light rail stations, and {worth} are worth a trip. I draw one, "
@@ -108,14 +150,16 @@ SAYS = {
         "⛰️ {used} of Taipei's {trails} trails make {hikes} hikes that you reach by metro or bus. I draw one, keep it "
         "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
         "🧭 Half a day out is one or two places at a station and something to eat, without a timetable: I only say "
-        "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n\n"
-        "/draw a station\n/hike a hike\n/trip half a day out\n/lang 換成中文\n\n"
+        "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n"
+        "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest.\n\n"
+        "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, and "
         "the language you chose.",
         "sources": "Data: ",
         "language": "OK, English from now on.",
         "draw": "Draw a metro station",
         "hike": "Draw a hike",
+        "mrt": "Choose a metro station",
         "lang": "English / 中文",
         "start": "Help, and where the data is from",
         "first_hike": "⛰️ Draw a hike",
@@ -138,6 +182,9 @@ SAYS = {
         "not_storm": "there may be thunder or heavy rain",
         "not_warning": "there's a weather warning",
         "not_closed": "the trail is still closed",
+        "not_noticed": "its trail has a new notice",
+        "not_weather": "the weather won't do on any of these three days",
+        "not_now": "nothing there suits that time",
         "by": "🕘 Start walking by <b>{last}</b>, to be down ",
         "between": "🕘 Once the rain is over, start walking between <b>{first}</b> and <b>{last}</b>, to be down ",
         "before_dark": "before dark (sunset {sunset})",
@@ -177,7 +224,7 @@ SAYS = {
         "eat_at": "something to eat near {}",
         "loose": "In any order: what closes first is at the top.",
         "googled": "Hours and restaurants are from Google Maps: look again before you go.",
-        "no_trip": "I drew a few stations, and nothing there is open at that time.",
+        "no_trip": "I looked at a few stations, and nothing there is open at that time.",
     },
 }
 ALERTS = {"陸上強風特報": "strong wind advisory", "濃霧特報": "dense fog advisory"}  # the others rule a hike out
@@ -195,7 +242,7 @@ def language(code: str | None) -> str:
 
 
 def station(station: Station, walks: list[tuple[Place, int]], language: str) -> str:
-    """A draw, in Telegram's HTML."""
+    """A station with some of its places, in Telegram's HTML."""
     says, lines = SAYS[language], _lines(station, language)
     places = []
     for place, minutes in walks:
@@ -203,11 +250,29 @@ def station(station: Station, walks: list[tuple[Place, int]], language: str) -> 
         name = _link(on_the_map(place), _named(place, language))
         places.append(f"{moon}{name} · {says['minutes'].format(minutes)}")
     title = f"🚇 <b>{_named(station, language)}</b>"
-    return "\n".join([title, *lines, "", *places, "", f"<i>{says['unchecked']}</i>"])
+    about = [places, [f"<i>{says['unchecked']}</i>"]] if places else [[says["nothing"]]]
+    return _message([title, *lines], *about)
 
 
-def trip(trip: Trip, language: str) -> str:
-    """Half a day out, in Telegram's HTML."""
+def stations(line: str, language: str) -> str:
+    """What stands above the stations of a line."""
+    return SAYS[language]["stations"].format(line=f"<b>{sign(line, language)}</b>")
+
+
+def sign(line: str, language: str) -> str:
+    """A line's, with its name."""
+    colour, chinese, english = LINES[line]
+    return f"{colour} {chinese if language == CHINESE else english}"
+
+
+def on_a_button(station: Station, hike: bool, language: str) -> str:
+    """The name, and whether there is a hike: that comes first, since a phone cuts off the end of a long one."""
+    return f"{'⛰️ ' if hike else ''}{station.name if language == CHINESE else station.english}"
+
+
+def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | None = None) -> str:
+    """Half a day out, in Telegram's HTML. With the way there from the station that somebody chose, if it's another, and
+    a station that would have come first, but has nothing for that time."""
     says = SAYS[language]
     ideas = []
     for place, minutes, visit in trip.sights:
@@ -225,8 +290,13 @@ def trip(trip: Trip, language: str) -> str:
 
     day = _day(trip.start.date(), trip.today, language)
     title = says["half_day"].format(f"<b>{_named(trip.station, language)}</b>")
+    what = [f"🧭 {title}", *_lines(trip.station, language)]
+    if way is not None and way.ride.stops:
+        what.append(says["from"].format(station=_named(way.station, language), ride=_length(way.ride, language)))
+    if instead is not None:
+        what.append(_instead(instead, "now", language))
     return _message(
-        [f"🧭 {title}", *_lines(trip.station, language)],
+        what,
         [
             says["today"].format(day=day)
             if trip.start.date() == trip.today
@@ -251,12 +321,21 @@ def climb(climb: Climb, language: str) -> str:
     return _message([title, why], when, how, [says["after"].format(meal)], [*open_, *checked])
 
 
-def hike(outing: Outing, language: str) -> str:
-    """A hike, in Telegram's HTML."""
-    return _message(*_hike(outing, language))
+def hike(outing: Outing, language: str, way: Way | None = None, instead: tuple[Hike, str] | None = None) -> str:
+    """A hike, in Telegram's HTML. With the way there from the station that somebody chose, and a hike that would have
+    come first, but for what is against it: a reason of draw.why_not."""
+    what, *others = _hike(outing, language, way)
+    if instead is not None:
+        what.append(_instead(*instead, language))
+    return _message(what, *others)
 
 
-def _hike(outing: Outing, language: str) -> list[list[str]]:
+def _instead(what: Hike | Station, why: str, language: str) -> str:
+    says = SAYS[language]
+    return says["instead"].format(what=_named(what, language), why=says[f"not_{why}"])
+
+
+def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[str]]:
     """What, when, how, and what nobody checked."""
     says, hike, window = SAYS[language], outing.hike, outing.window
     chinese = language == CHINESE
@@ -280,7 +359,7 @@ def _hike(outing: Outing, language: str) -> list[list[str]]:
     names = [_link(_pin(stop.at), _named(stop, language)) for stop in hike.via if stop.name]
     time = _time(hike.minutes, chinese)
     how = [
-        says["go"].format(_ride(hike.start, language, there=True)),
+        says["go"].format(_ride(hike.start, language, there=True, way=way)),
         says["walk"].format(" → ".join(names)),
         says["back"].format(_ride(hike.end, language, there=False)),
         says["length"].format(km=f"{hike.metres / 1000:.1f}", up=round(hike.up, -1), time=time),
@@ -329,8 +408,8 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
     """The help, which also credits the data as its licences ask."""
     says = SAYS[language]
     help = says["help"].format(
-        of=places.of,
-        worth=len(places.stations),
+        of=len(places.stations),
+        worth=len(places.worth),
         trails=hikes.of,
         used=len({trail for hike in hikes.hikes.values() for trail in hike.trails}),
         hikes=len(hikes.hikes),
@@ -370,22 +449,37 @@ def _both(name: str, english: str, language: str) -> str:
 
 
 def _lines(station: Station, language: str) -> list[str]:
-    signs = [(LINES[line_of(code)], code) for code in station.codes]
-    return [f"{sign} {chinese if language == CHINESE else english} {code}" for (sign, chinese, english), code in signs]
+    return [f"{sign(line_of(code), language)} {code}" for code in station.codes]
 
 
-def _ride(end: End, language: str, there: bool) -> str:
-    """The metro station, and the bus between it and the trail if it takes one."""
-    signs = "".join(dict.fromkeys(LINES[line_of(code)][0] for code in end.codes))
-    metro = f"{signs} <b>{_both(end.station, end.station_english, language)}</b> {' '.join(end.codes)}"
+def _metro(name: str, codes: Sequence[str]) -> str:
+    """A station in a line of text, with the signs of its lines."""
+    signs = "".join(dict.fromkeys(LINES[line_of(code)][0] for code in codes))
+    return f"{signs} <b>{name}</b> {' '.join(codes)}"
+
+
+def _length(ride: Ride, language: str) -> str:
+    """How many stops, and how many changes if there are any."""
+    says = SAYS[language]
+    stops = says["stop" if ride.stops == 1 else "stops"].format(ride.stops)
+    return stops + (says["change" if ride.changes == 1 else "changes"].format(ride.changes) if ride.changes else "")
+
+
+def _ride(end: End, language: str, there: bool, way: Way | None = None) -> str:
+    """The metro station, and the bus between it and the trail if it takes one. Before that, the metro from the station
+    that somebody chose, if it's another."""
+    metro = _metro(_both(end.station, end.station_english, language), end.codes)
+    if way is not None and way.ride.stops:
+        chosen = _metro(_named(way.station, language), way.station.codes)
+        metro = f"{chosen} → {metro}{SAYS[language]['ride'].format(_length(way.ride, language))}"
     if not end.lines:
         return metro
     says, comma = SAYS[language], "、" if language == CHINESE else ", "
     buses = f"🚌 {comma.join(_both(name, english, language) for name, english in end.lines)}"
     stop = _link(_pin(end.at), _both(end.name, end.english, language))
-    way = " → ".join([metro, buses, stop] if there else [stop, buses, metro])
+    ride = " → ".join([metro, buses, stop] if there else [stop, buses, metro])
     last = [says["last"].format(f"<b>{end.last:%H:%M}</b>")] if end.last is not None else []
-    return " · ".join([way, says["every"].format(end.every), *last])
+    return " · ".join([ride, says["every"].format(end.every), *last])
 
 
 def _day(day: date, today: date, language: str) -> str:

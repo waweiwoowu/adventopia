@@ -6,6 +6,7 @@ import random
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
+from itertools import islice
 
 from adventopia import draw
 from adventopia.draw import Outing
@@ -104,15 +105,12 @@ def visit(kind: str, hours: Hours | None, start: datetime, end: datetime | None 
     return None
 
 
-async def trip(stations: Iterable[Station], recent: Sequence[str], now: datetime, google: Google | None) -> Trip | None:
-    """A half day at a station that isn't one of the chat's recent ones, as draw.station has it. Without Google it still
-    comes, and nobody knows the hours. None if nothing is open at a few stations."""
+async def trip(stations: Iterable[Station], now: datetime, google: Google | None) -> Trip | None:
+    """A half day at the first of these stations, in this order, that has one. Without Google it still comes, and nobody
+    knows the hours. None if nothing is open at a few stations."""
     start = setting_off(now)
-    left = [one for one in stations if _enough([place for place, _ in _possible(one, start)])]
-    for _ in range(STATIONS):
-        if (station := draw.station(left, recent)) is None:
-            return None
-        left.remove(station)
+    left = (one for one in stations if _enough([place for place, _ in _possible(one, start)]))
+    for station in islice(left, STATIONS):
         walks = _possible(station, start)
         random.shuffle(walks)
         walks.sort(key=lambda walk: walk[0].stars, reverse=True)  # the great ones first
@@ -142,6 +140,11 @@ async def climb(
     if last is not None:
         end = min(end, datetime.combine(start.date(), last, TAIPEI))
     return Climb(outing, await _meal(outing.hike.end.at, down, end, google))
+
+
+def has_one(station: Station) -> bool:
+    """Whether the station is good for half a day, at the right hour."""
+    return station.worth and _enough([place for place, _ in station.walks])
 
 
 def _possible(station: Station, start: datetime) -> list[tuple[Place, int]]:

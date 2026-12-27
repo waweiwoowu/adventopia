@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
+from adventopia.places import worth_a_trip
 from places import build, hikes
 from places.build import ROOT
 
@@ -25,6 +26,7 @@ type Data = dict[str, Any]
 
 def stations_and_places(old: Data, new: Data) -> list[str]:
     stations = [{station["codes"][0]: station["name"] for station in data["stations"]} for data in (old, new)]
+    worth = [_worth(data) for data in (old, new)]
     places = [{place["id"]: place["name"] for place in data["places"]} for data in (old, new)]
     closed = [dict(data["closed"]) for data in (old, new)]
     gone, come = _less(places[0], places[1]), _less(places[1], places[0])
@@ -32,13 +34,25 @@ def stations_and_places(old: Data, new: Data) -> list[str]:
         *_line("Closed, says the source, so not shown", [name for id, name in gone.items() if id in closed[1]]),
         *_line("Open again", [name for id, name in come.items() if id in closed[0]]),
         *_line(
-            "Not shown any more: gone from the sources, over 15 minutes away, or only near stations not worth a trip",
+            "Not shown any more: gone from the sources, or over 15 minutes away",
             [name for id, name in gone.items() if id not in closed[1]],
         ),
         *_line("Shown now", [name for id, name in come.items() if id not in closed[0]]),
-        *_line("Stations not worth a trip any more", _less(stations[0], stations[1]).values()),
-        *_line("Stations worth a trip now", _less(stations[1], stations[0]).values()),
+        *_line("Stations that are gone", _less(stations[0], stations[1]).values()),
+        *_line("New stations", _less(stations[1], stations[0]).values()),
+        *_line("Stations not worth a trip any more", _less(worth[0], worth[1]).values()),
+        *_line("Stations worth a trip now", _less(worth[1], worth[0]).values()),
     ]
+
+
+def _worth(data: Data) -> dict[str, str]:
+    """The names of the stations worth a trip, by key."""
+    stars = {place["id"]: place["stars"] for place in data["places"]}
+    return {
+        station["codes"][0]: station["name"]
+        for station in data["stations"]
+        if worth_a_trip(stars[id] for id, _ in station["walks"] if id in stars)
+    }
 
 
 def hikes_(old: Data, new: Data) -> list[str]:

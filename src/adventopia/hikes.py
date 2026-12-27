@@ -25,6 +25,11 @@ class End:
         time | None
     )  # when the last one home leaves its first stop, on the day when that's earliest; None at the start
 
+    @property
+    def key(self) -> str:
+        """The metro station's, as in places.py."""
+        return self.codes[0]
+
 
 @dataclass(frozen=True)
 class Stop:
@@ -72,6 +77,11 @@ class Hikes:
     hikes: dict[str, Hike]  # by id
     of: int  # how many trails the city has
     sources: tuple[dict[str, str], ...]  # name, english, url, licence, date
+
+    @property
+    def stations(self) -> set[str]:
+        """The keys of those where one begins or ends."""
+        return {end.key for hike in self.hikes.values() for end in (hike.start, hike.end)}
 
 
 def load(text: str | None = None) -> Hikes:

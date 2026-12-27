@@ -17,22 +17,21 @@ HIKES_REMEMBERED = 10  # and its last hikes
 DAYS = 3  # today, tomorrow and the day after
 NEW = timedelta(days=14)  # a hike that a notice named since then may be closed, so it isn't drawn
 CLOSED = "closed"  # why not on a day, besides the reasons in when.py
+NOTICED, WEATHER = "noticed", "weather"  # and why not on any of the days
 SHOWN = 3  # places at a time
 FAR = 1  # stars that a place 15 minutes away loses: it often has a nearer station of its own
 LUCK = 1  # stars that chance adds at most
 
 
-def station(stations: Iterable[Station], recent: Sequence[str]) -> Station | None:
-    """Any station but the chat's recent ones. If only those are left, the one from longest ago. None if there are none
-    at all."""
+def order(stations: Iterable[Station], recent: Sequence[str]) -> list[Station]:
+    """All of them as chance has it, but the chat's recent ones last, and of those the one from longest ago first."""
     stations = list(stations)
-    if new := [one for one in stations if one.key not in recent]:
-        return random.choice(new)
-    return max(stations, key=lambda one: recent.index(one.key), default=None)
+    random.shuffle(stations)
+    return sorted(stations, key=lambda one: -(recent.index(one.key) if one.key in recent else len(recent)))
 
 
 def pages(station: Station) -> int:
-    return math.ceil(len(station.walks) / SHOWN)
+    return max(1, math.ceil(len(station.walks) / SHOWN))
 
 
 def page(station: Station, seed: int, number: int) -> list[tuple[Place, int]]:
@@ -80,12 +79,7 @@ def hike(
     forecast, alerts = news.forecast, news.alerts
     today = now.astimezone(TAIPEI).date()
     days = [today + timedelta(days=ahead) for ahead in range(DAYS)]
-    named = {one: (_that_name(one.notices, news.notices), _that_name(one.park, news.park)) for one in hikes}
-    open_ = [
-        one
-        for one, (city, park) in named.items()
-        if not any(now - notice.date < NEW for notice in (*(city or ()), *(park or ())))
-    ]
+    open_ = [one for one in hikes if not _noticed(one, now, news)]
 
     def look(one: Hike, day: date, dry: bool) -> Window | str:
         closed = one.closed is not None and day <= one.closed
@@ -109,10 +103,35 @@ def hike(
                     skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
                     wet=not dry,
                     alerts=tuple(a for a in alerts if a.start < seen.down and a.end > seen.first),
-                    notices=named[one][0],
-                    park=named[one][1],
+                    notices=_that_name(one.notices, news.notices),
+                    park=_that_name(one.park, news.park),
                 )
     return None
+
+
+def first_hike(hikes: Iterable[Hike], now: datetime, news: News) -> Outing | None:
+    """The first of them, in this order, that will do on one of the days: a dry one if there is any. None if none will
+    do, or nobody knows."""
+    wet = None
+    for one in hikes:
+        outing = hike([one], (), now, news)
+        if outing is not None and not outing.wet:
+            return outing
+        wet = wet or outing
+    return wet
+
+
+def why_not(one: Hike, now: datetime, news: News) -> str:
+    """What is against a hike on all of the days: CLOSED, NOTICED or, if it's neither, the WEATHER."""
+    if one.closed is not None and one.closed >= now.astimezone(TAIPEI).date() + timedelta(days=DAYS - 1):
+        return CLOSED
+    return NOTICED if _noticed(one, now, news) else WEATHER
+
+
+def _noticed(one: Hike, now: datetime, news: News) -> bool:
+    """Whether a new notice names it."""
+    named = (_that_name(one.notices, news.notices), _that_name(one.park, news.park))
+    return any(now - notice.date < NEW for notices in named for notice in notices or ())
 
 
 def _that_name(words: Collection[str], notices: Iterable[Notice] | None) -> tuple[Notice, ...] | None:

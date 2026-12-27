@@ -12,8 +12,9 @@ from adventopia.__main__ import Discreet, allowed_chats
 from adventopia.draw import Outing
 from adventopia.hikes import Hike
 from adventopia.hikes import load as load_hikes
+from adventopia.metro import Metro, Ride, Way
 from adventopia.outside import News, Notice
-from adventopia.places import Place, Station, load
+from adventopia.places import LINES, Place, Station, load
 from adventopia.when import Alert
 from tests.weather import MONDAY, forecast
 
@@ -34,6 +35,22 @@ def test_a_draw_in_english_has_the_chinese_names_too() -> None:
     lines = texts.station(JIANTAN, list(JIANTAN.walks), "en").splitlines()
     assert lines[:2] == ["🚇 <b>Jiantan 劍潭</b>", "🔴 Tamsui-Xinyi Line R15"]
     assert lines[3].endswith(">Shilin Night Market 士林夜市</a> · 5 min walk")
+
+
+def test_a_station_without_a_place() -> None:
+    station = replace(JIANTAN, walks=())
+    assert texts.station(station, [], "zh").splitlines()[2:] == ["", "走路 15 分鐘內沒有特別推薦的景點。"]
+    assert texts.station(station, [], "en").endswith("There's no place that I'd recommend within 15 minutes on foot.")
+
+
+def test_the_menu() -> None:
+    assert [texts.sign(line, "zh") for line in LINES][:2] == ["🟤 文湖線", "🔴 淡水信義線"]
+    assert texts.sign("O", "en") == "🟠 Zhonghe-Xinlu Line"
+    assert texts.stations("O", "zh").startswith("<b>🟠 中和新蘆線</b>\n選一站。")
+    assert (texts.on_a_button(JIANTAN, True, "zh"), texts.on_a_button(JIANTAN, False, "en")) == ("⛰️ 劍潭", "Jiantan")
+    for stations in Metro(load().stations.values()).lines.values():  # no two buttons of a line say the same
+        for language in ("zh", "en"):
+            assert len({texts.on_a_button(one, False, language) for one in stations}) == len(stations)
 
 
 def test_both_languages_say_the_same_things_and_fit_where_telegram_shows_them() -> None:
@@ -124,6 +141,22 @@ def test_a_hike_in_english_by_bus_in_the_park_on_another_day() -> None:
         "right now).",
         "Part of it is in Yangmingshan National Park: look at the park's notices too (I can't read them right now).",
     ]
+
+
+def test_the_way_from_the_station_that_somebody_chose() -> None:
+    dingxi = next(station for station in load().stations.values() if station.name == "頂溪")
+    found, nearer = outing("xianjiyan", News(forecast(), (), (), ())), HIKES.hikes["xiangshan"]
+    way = Way(dingxi, Ride(5, 1))
+    lines = bare(texts.hike(found, "zh", way, (nearer, draw.CLOSED)))
+    assert lines[2:4] == ["本來是象山，但步道還沒開放。", ""]
+    assert "去：🟠 頂溪 O04 → 🟢 景美 G05（5 站，轉乘 1 次）" in lines
+    lines = bare(texts.hike(found, "en", way, (nearer, draw.NOTICED)))
+    assert lines[2] == "It would have been Elephant Mountain 象山, but its trail has a new notice."
+    assert "Go: 🟠 Dingxi 頂溪 O04 → 🟢 Jingmei 景美 G05 (5 stops, 1 change)" in lines
+    assert "這三天天氣都不合適" in texts.hike(found, "zh", way, (nearer, draw.WEATHER))
+    assert texts.hike(found, "zh", Way(dingxi, Ride(0, 0))) == texts.hike(found, "zh")  # it begins right there
+    by_bus = bare(texts.hike(outing("zhuzihu", News(forecast(), (), (), ())), "zh", Way(dingxi, Ride(13, 1))))
+    assert "去：🟠 頂溪 O04 → 🔴 石牌 R19（13 站，轉乘 1 次） → 🚌 小8 → 竹子湖派出所 · 約 35 分鐘一班" in by_bus
 
 
 @pytest.mark.parametrize(
@@ -279,7 +312,7 @@ def test_the_help_credits_each_source_once(language: str) -> None:
         links
     )
     places, trails = load(), {number for hike in HIKES.hikes.values() for number in hike.trails}
-    for number in (places.of, len(places.stations), HIKES.of, len(trails), len(HIKES.hikes), 20, 10):
+    for number in (len(places.stations), len(places.worth), HIKES.of, len(trails), len(HIKES.hikes), 20, 10):
         assert re.search(rf"\b{number}\b", help), number
 
 

@@ -61,8 +61,8 @@ def main() -> None:
     store = Store(Path(os.environ.get("DATA_DIR", "data")) / "adventopia.db")
     log.info(
         "%s of %s stations, and %s hikes; %s; chats on the list: %s",
+        len(stations.worth),
         len(stations.stations),
-        stations.of,
         len(hills.hikes),
         "Google knows the hours" if key else "no key for Google, so nobody knows the hours",
         len(allowed),
