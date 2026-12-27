@@ -7,7 +7,10 @@ from adventopia.when import TAIPEI, Forecast, Slot
 
 DISTRICTS = (
     *("臺北市" + district for district in ("中山區", "信義區", "內湖區", "北投區", "南港區", "士林區", "文山區")),
-    *("新北市" + name for name in ("三峽區", "中和區", "五股區", "八里區", "土城區", "新店區", "樹林區", "鶯歌區")),
+    *(
+        "新北市" + name
+        for name in ("三峽區", "中和區", "五股區", "八里區", "土城區", "新店區", "樹林區", "泰山區", "鶯歌區")
+    ),
 )
 MONDAY = datetime(2026, 11, 2, 9, tzinfo=TAIPEI)  # a morning; the sun sets at 17:13
 
