@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from html import unescape
 from typing import Any
@@ -50,13 +50,11 @@ class Fake(Google):
         return tuple(self.meals)
 
 
-def go(
-    *kinds: str, google: Google | None = None, now: datetime = MONDAY, without: Collection[str] = (), stars: int = 2
-) -> Trip | None:
+def go(*kinds: str, google: Google | None = None, now: datetime = MONDAY, stars: int = 2) -> Trip | None:
     """A half day at a station with a place of each of these kinds: "0", "1" and so on."""
     walks = tuple((place(f"{i}", kind, stars), i + 1) for i, kind in enumerate(kinds))
     station = Station("雙連", "Shuanglian", ("R12",), walks)
-    return asyncio.run(trip([station], [], now, google, (), without))
+    return asyncio.run(trip([station], [], now, google))
 
 
 @pytest.mark.parametrize(
@@ -152,11 +150,11 @@ def test_a_mistake_in_the_bot_is_not_taken_for_a_silent_google() -> None:
         go("temple", google=Fake(7), stars=3)
 
 
-def many(times: int, now: datetime, recent: Sequence[str] = (), never: Collection[str] = ()) -> list[Trip]:
+def many(times: int, now: datetime, recent: Sequence[str] = ()) -> list[Trip]:
     """Half days at any of the stations, without Google."""
 
     async def draw() -> list[Trip | None]:
-        return [await trip(ALL.values(), recent, now, None, never) for _ in range(times)]
+        return [await trip(ALL.values(), recent, now, None) for _ in range(times)]
 
     found = [one for one in asyncio.run(draw()) if one is not None]
     assert len(found) == times
@@ -169,10 +167,9 @@ def test_it_gives_up_after_a_few_stations_and_a_few_questions() -> None:
     assert 0 < google.asked <= STATIONS * ASKED
 
 
-def test_what_a_chat_excludes_and_its_recent_stations_do_not_come() -> None:
-    assert go("temple", "street", without={"0", "1"}) is None
-    recent, never = list(ALL)[:20], list(ALL)[20:40]
-    assert not {one.station.key for one in many(300, MONDAY, recent, never)} & {*recent, *never}
+def test_a_chats_recent_stations_do_not_come() -> None:
+    recent = list(ALL)[:20]
+    assert not {one.station.key for one in many(300, MONDAY, recent)} & {*recent}
 
 
 @pytest.mark.parametrize("hour", range(24))

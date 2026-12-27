@@ -1,7 +1,9 @@
-"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, what isn't for that chat, and each
-person's language. Nothing else of anybody: no names, no messages, not where anybody is, and not who said that something
-isn't for them. It also has Telegram's name for each hike's map that Telegram got, and how many questions Google got on
-each day."""
+"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, and each person's language. Nothing
+else of anybody: no names, no messages, and not where anybody is. It also has Telegram's name for each hike's map that
+Telegram got, and how many questions Google got on each day.
+
+A file from before 27 December 2026 also has the table `excluded`, with what a chat had said isn't for it. Nothing reads
+that any more."""
 
 import sqlite3
 from datetime import date, timedelta
@@ -15,13 +17,11 @@ CREATE TABLE IF NOT EXISTS drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT N
 CREATE INDEX IF NOT EXISTS drawn_chat ON drawn (chat, number);
 CREATE TABLE IF NOT EXISTS hiked (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, hike TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
-CREATE TABLE IF NOT EXISTS excluded (chat INTEGER, kind TEXT, idea TEXT, PRIMARY KEY (chat, kind, idea)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS asked (day TEXT PRIMARY KEY, times INTEGER NOT NULL) WITHOUT ROWID;
 """
 MONTH = timedelta(days=32)  # one more than the longest, since Google's begins at midnight in California
-STATION, PLACE, HIKE = "s", "p", "h"  # the kinds of ideas that a chat can exclude, as its buttons carry them
 
 
 class Store:
@@ -45,20 +45,6 @@ class Store:
 
     def drew_hike(self, chat: int, hike: str) -> None:
         self._add("hiked", "hike", chat, hike, HIKES_REMEMBERED)
-
-    def excluded(self, chat: int, kind: str) -> frozenset[str]:
-        """The stations, places or hikes that aren't for this chat."""
-        rows = self._db.execute("SELECT idea FROM excluded WHERE chat = ? AND kind = ?", (chat, kind))
-        return frozenset(idea for (idea,) in rows)
-
-    def exclude(self, chat: int, kind: str, idea: str) -> None:
-        with self._db:
-            self._db.execute("INSERT OR IGNORE INTO excluded (chat, kind, idea) VALUES (?, ?, ?)", (chat, kind, idea))
-
-    def include(self, chat: int, kind: str, idea: str) -> None:
-        """Takes that back."""
-        with self._db:
-            self._db.execute("DELETE FROM excluded WHERE chat = ? AND kind = ? AND idea = ?", (chat, kind, idea))
 
     def _last(self, table: str, column: str, chat: int) -> list[str]:
         rows = self._db.execute(f"SELECT {column} FROM {table} WHERE chat = ? ORDER BY number DESC", (chat,))

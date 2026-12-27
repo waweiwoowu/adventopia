@@ -19,7 +19,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 營業時間沒有查，出發前請看 Google 地圖。
 
 [ 🎲 再抽一站 ]  [ 🔄 換別的景點 ]
-[ 🍜 附近吃什麼 ]  [ 🚫 不適合我們 ]
+[ 🍜 附近吃什麼 ]
 ```
 
 `/hike` gives a hike on Taipei's hills, with a map of the way, when to go and how to get there:
@@ -42,7 +42,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
 
 [ 🎲 再抽一座山 ]  [ 🗺 看路線 ]
-[ 🚇 怎麼去 ]  [ 🚫 不適合我們 ]
+[ 🚇 怎麼去 ]
 ```
 
 `/trip` gives half a day out: one or two places at a station and something to eat, without a timetable. It names only
@@ -61,8 +61,7 @@ what won't wait:
 順序隨意，先關的排在前面。
 營業時間與餐廳來自 Google Maps，出發前再看一次。
 
-[ 🎲 再抽半日遊 ]
-[ 🍜 附近吃什麼 ]  [ 🚫 不適合我們 ]
+[ 🎲 再抽半日遊 ]  [ 🍜 附近吃什麼 ]
 ```
 
 - **Only stations worth a trip:** about 90 of the 155, each with two good places or a great one.
@@ -81,12 +80,10 @@ what won't wait:
 - **The last bus home:** for a hike that ends at a bus stop, it says when the last bus leaves its first stop, on the day
   of the week when that's earliest. It comes by the hike's stop later than that.
 - **No repeats:** a chat doesn't get any of its last 20 stations again, nor any of its last 10 hikes.
-- **Not for us:** tap 🚫, and the chat never gets that station, place or hike again. A station also stays away once what
-  is left there isn't worth a trip. In a group one tap counts for everyone, and ↩️ undoes it.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, what isn't for it, and each person's language, and nothing else. Google gets only the names and
-  points of the places, and the points where hikes end.
+  stations and hikes, and each person's language, and nothing else. Google gets only the names and points of the places,
+  and the points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says so. It leaves out the
   hikes that a notice of the city named in the last two weeks. Five hikes are partly in Yangmingshan National Park, and
   for them the park's notices count too.
@@ -126,7 +123,7 @@ uv run --no-sync python scripts/prove.py
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
 the city's and the park's notices, and Google, which writes and taps as people would. It checks 1,000 stations, 750 hikes
 in fine weather and storms, a typhoon, no forecast, no answer from the park or from Google, 500 half days, Google's free
-limit, what a chat excluded, three restarts, and that strangers get no answer, in about 30 seconds. The first run takes longer, since it downloads what the image is made of.
+limit, buttons that are gone, three restarts, and that strangers get no answer, in about 30 seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
