@@ -1,6 +1,6 @@
-"""What the bot reads elsewhere, for its hikes only: the weather office's forecasts and warnings, the notices of Taipei
-and of Yangmingshan National Park about their trails, and New Taipei's list of closed ones. All of it is public, and
-costs nothing."""
+"""What the bot reads elsewhere, for its hikes only: the weather office's forecasts and warnings, the notices of Taipei,
+of Yangmingshan National Park and of the scenic area around 觀音山, and New Taipei's list of closed trails. All of it is
+public, and costs nothing."""
 
 import asyncio
 import json
@@ -29,6 +29,9 @@ WARNINGS = "/Warning/W-C0033-001.json"  # those in force, by city and county
 NOTICES = "https://www.geo.gov.taipei/OpenData.aspx?SN=00B152082FDB7BBE"  # Taipei's five newest
 PARK_NOTICES = "https://www.ymsnp.gov.tw/ch/titlelist/news"  # the park's page for people, with one below it for each
 PARK = "https://www.ymsnp.gov.tw/sites/www.ymsnp.gov.tw/ch/main/news/list.json"  # what that page reads: all since 2020
+# The page for people of the scenic area around 觀音山, and its feed, which has the twenty newest.
+SCENIC_NOTICES = "https://www.northguan-nsa.gov.tw/user/article.aspx?Lang=1&SNo=03000118"
+SCENIC = "https://www.northguan-nsa.gov.tw/user/xmlRss.aspx?Lang=1&SNo=03000118"
 CLOSURES = "https://newtaipei.travel/zh-tw/news/detail/1480"  # New Taipei's list, a page for people
 
 FRESH, RETRY, KEPT = 10 * 60, 60, 40 * 60  # seconds until it reads again, after a failure, and that an answer counts
@@ -67,6 +70,7 @@ class News:
     alerts: tuple[Alert, ...] | None
     notices: tuple[Notice, ...] | None  # Taipei's
     park: tuple[Notice, ...] | None  # the national park's
+    scenic: tuple[Notice, ...] | None  # the scenic area's that say that something is closed
     closures: tuple[Closure, ...] | None  # New Taipei's
 
 
@@ -104,12 +108,33 @@ def read_warnings(body: bytes) -> tuple[Alert, ...]:
 
 def read_notices(body: bytes) -> tuple[Notice, ...]:
     """Taipei's, the newest first."""
+    return _feed(body, "pubDate", parsedate_to_datetime)
+
+
+def read_scenic(body: bytes) -> tuple[Notice, ...]:
+    """The scenic area's that say that something is closed, the newest first. Most of the others are about festivals and
+    prizes, and those name its trails as well. The office's own name is left out, since the hill is in it."""
+
+    def posted(day: str) -> datetime:
+        return datetime.fromisoformat(day).replace(tzinfo=TAIPEI)
+
+    notices = _feed(body.replace("北海岸及觀音山國家風景區管理處".encode(), b""), "PubDate", posted)
+    return tuple(notice for notice in notices if TROUBLE.search(notice.title + notice.text))
+
+
+def _feed(body: bytes, tag: str, read: Callable[[str], datetime]) -> tuple[Notice, ...]:
+    """The notices in an RSS feed, the newest first. Their dates are in `tag`."""
 
     def text(item: Any, tag: str) -> str:
         return _plain(unescape(item.findtext(tag)))
 
     notices = [
-        Notice(text(item, "title"), text(item, "description"), text(item, "link"), _posted(item.findtext("pubDate")))
+        Notice(
+            text(item, "title"),
+            text(item, "description"),
+            text(item, "link").replace("http://", "https://"),
+            read(text(item, tag)),
+        )
         for item in ElementTree.fromstring(body).iter("item")
     ]
     if not notices:
@@ -138,6 +163,7 @@ NUMBER = re.compile(r"^\s*(?:\d+\.(?!\d)|[(（]\d+[)）])")  # a line's own, but
 DAY = re.compile(r"(至?)\s*(?:(\d{3,4})年)?(\d{1,2})月(\d{1,2})日")
 REPAIRED = re.compile("已[^，。]*(?:完成|完工|恢復|開放)|恢復開放|重新開放")
 SHUT = re.compile("封閉|關閉|暫停|暫不|停止|禁止")
+TROUBLE = re.compile(f"{SHUT.pattern}|不開放|無法通行|施工|崩|坍|落石")  # what may close a trail, in a notice
 
 
 def read_closures(body: bytes) -> tuple[Closure, ...]:
@@ -191,10 +217,6 @@ def _time(text: str) -> datetime:
     return moment
 
 
-def _posted(text: str | None) -> datetime:
-    return parsedate_to_datetime(text or "")
-
-
 # No answer, an error, or not what they have always said.
 UNREADABLE = (httpx.HTTPError, TimeoutError, ElementTree.ParseError, ValueError, LookupError, TypeError, AttributeError)
 
@@ -223,26 +245,33 @@ class _Source[T]:
 
 class Outside:
     def __init__(
-        self, weather: str = WEATHER, notices: str = NOTICES, park: str = PARK, closures: str = CLOSURES
+        self,
+        weather: str = WEATHER,
+        notices: str = NOTICES,
+        park: str = PARK,
+        scenic: str = SCENIC,
+        closures: str = CLOSURES,
     ) -> None:
         self._client = httpx.AsyncClient(timeout=10, follow_redirects=True)
         self._forecasts = [_Source(weather + forecast, read_forecast) for forecast in FORECASTS]
         self._warnings = _Source(weather + WARNINGS, read_warnings)
         self._notices = _Source(notices, read_notices)
         self._park = _Source(park, read_park)
+        self._scenic = _Source(scenic, read_scenic)
         self._closures = _Source(closures, read_closures)
 
     async def news(self) -> News:
         client = self._client
-        forecasts, alerts, notices, park, closures = await asyncio.gather(
+        forecasts, alerts, notices, park, scenic, closures = await asyncio.gather(
             asyncio.gather(*(forecast.now(client) for forecast in self._forecasts)),
             self._warnings.now(client),
             self._notices.now(client),
             self._park.now(client),
+            self._scenic.now(client),
             self._closures.now(client),
         )
         districts = {district: slots for forecast in forecasts if forecast for district, slots in forecast.items()}
-        return News(districts or None, alerts, notices, park, closures)
+        return News(districts or None, alerts, notices, park, scenic, closures)
 
     async def close(self) -> None:
         await self._client.aclose()

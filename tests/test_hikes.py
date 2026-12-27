@@ -36,12 +36,13 @@ def test_it_says_what_the_table_says() -> None:
         now = {
             **{key: getattr(hike, key) for key in ("id", "name", "english", "why", "why_english")},
             **{key: getattr(hike, key) for key in ("note", "note_english")},
-            "trails": " ".join(map(str, hike.trails)),
+            "trails": " ".join(hike.trails),
             "start": ride(hike.start, True),
             "end": ride(hike.end, False),
             "closed": f"{hike.closed or ''}",
             "notices": " ".join(hike.notices),
             "park": " ".join(hike.park),
+            "scenic": " ".join(hike.scenic),
             "closures": " ".join(hike.closures),
             "still_open": " ".join(hike.still_open),
         }
@@ -65,6 +66,7 @@ def test_each_has_the_words_for_the_lists_of_its_cities() -> None:
         assert all(re.fullmatch(rf"({TAIPEI_CITY}|{NEW_TAIPEI})\w\w區", district) for district in hike.districts)
         assert bool(hike.notices) == (TAIPEI_CITY in hike.cities), hike.name
         assert bool(hike.closures) == (NEW_TAIPEI in hike.cities), hike.name
+        assert bool(hike.scenic) == any(trail.startswith("A15011000H_") for trail in hike.trails), hike.name
     assert {city for hike in HIKES.hikes.values() for city in hike.cities} == {TAIPEI_CITY, NEW_TAIPEI}
 
 

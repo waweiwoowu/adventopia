@@ -78,9 +78,10 @@ def news(
     *alerts: Alert,
     notices: tuple[Notice, ...] = (),
     park: tuple[Notice, ...] = (),
+    scenic: tuple[Notice, ...] = (),
     closures: tuple[Closure, ...] = (),
 ) -> News:
-    return News(forecast(rain, storm), alerts, notices, park, closures)
+    return News(forecast(rain, storm), alerts, notices, park, scenic, closures)
 
 
 def notice(text: str, days_ago: float) -> Notice:
@@ -168,6 +169,15 @@ def test_the_parks_notices_close_only_the_hikes_in_the_park() -> None:
     assert unread["pingding"].park is None and unread["pingding"].notices == ()
 
 
+def test_the_scenic_areas_notices_close_only_the_hike_in_it() -> None:
+    new, old = notice("硬漢嶺與橫嶺古道封閉", 13), notice("楓櫃斗湖步道施工", 15)
+    assert outings(news(scenic=(new, old))).keys() == OPEN - {"guanyinshan"}
+    assert draw.why_not(HIKES["guanyinshan"], MONDAY, news(scenic=(new,))) == draw.NOTICED
+    found = outings(news(notices=(notice("硬漢嶺封閉", 1),), scenic=(old,)))  # Taipei's say nothing about it
+    assert found.keys() == OPEN and found["guanyinshan"].scenic == (old,) and found["hengling"].scenic == ()
+    assert outings(replace(news(), scenic=None))["guanyinshan"].scenic is None
+
+
 def closure(text: str, district: str = "新店區", until: int | None = None) -> Closure:
     """Until so many days from Monday."""
     return Closure(NEW_TAIPEI + district, text, None if until is None else MONDAY.date() + timedelta(days=until))
@@ -226,6 +236,21 @@ def test_the_words_for_the_parks_notices(words: str, ids: set[str]) -> None:
     known = news(park=(notice(words, 1),))
     hikes = [replace(hike, closed=None) for hike in HIKES.values()]
     assert {hike.id for hike in hikes if draw.hike([hike], [], MONDAY, known) is None} == ids
+
+
+@pytest.mark.parametrize(
+    ("words", "shut"),
+    [  # from the scenic area's notices of 2023 and 2026 that say that something is closed
+        ("觀音山登山步道系統 【暫停開放】 風大落石危險，拉封鎖線", True),
+        ("觀音山：為維遊客安全，觀音山登山步道今日採預警性封閉", True),
+        ("觀音山牛港稜支線步道發生土石崩落", True),  # not on the way, but the same rain fell on it
+        ("野柳地質公園第一區燭台石景觀區暫時封閉", False),
+        ("和平島地質公園關閉沙灘及水域", False),
+    ],
+)
+def test_the_words_for_the_scenic_areas_notices(words: str, shut: bool) -> None:
+    known = news(scenic=(notice(words, 1),))
+    assert (draw.hike([HIKES["guanyinshan"]], [], MONDAY, known) is None) == shut
 
 
 def test_the_first_of_some_hikes_in_their_order() -> None:

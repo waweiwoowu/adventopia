@@ -11,7 +11,7 @@ from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.google import Restaurant
 from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, End, Hike, Hikes, Point, Stop
 from adventopia.metro import Ride, Way
-from adventopia.outside import CLOSURES, PARK_NOTICES, Notice
+from adventopia.outside import CLOSURES, PARK_NOTICES, SCENIC_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
 from adventopia.trip import Climb, Trip, Visit
 
@@ -109,6 +109,9 @@ SAYS = {
         "in_park": "有一段在陽明山國家公園，也請看{}",
         "park": "園方的公告",
         "unnamed_park": "（近半年的沒提到這些步道）。",
+        "in_scenic": "這裡是國家風景區，也請看{}",
+        "scenic": "管理處的公告",
+        "unnamed_scenic": "（最近的沒說這裡封閉）。",
         "in_new_taipei": "有一段在新北市，也請看{}",
         "closures": "新北市的步道封閉資訊",
         "unread_list": "（我現在讀不到）。",
@@ -212,24 +215,27 @@ SAYS = {
         "before_storm": "by {down}: after that, there may be thunder or heavy rain",
         "before_warning": "by {down}: after that, there's a weather warning",
         "rain": "🌧 Chance of rain {}",
-        "look_again": ' (look at <a href="{}">the forecast</a> again that day)',
+        "look_again": ' (<a href="{}">look again</a> that day)',
         "wet": "☔ Rain is likely until the day after tomorrow (no thunder, and no heavy rain warning). If you go, "
         "take rain gear: steps and boardwalks get slippery.",
         "go": "Go: {}",
         "walk": "Walk: {}",
         "back": "Back: {}",
         "every": "about every {} min",
-        "last": "the last one leaves its terminal at {}",
+        "last": "the last leaves its terminal at {}",
         "length": "{km} km · {up} m up · about {time} with breaks",
         "alert": "⚠️ Weather office: {}",
-        "trail": "📋 Nobody checked whether the trail is open: before you go, look at {}",
+        "trail": "📋 Nobody checked if the trail is open: before you go, look at {}",
         "city": "Taipei's notices",
-        "unnamed": " (the latest few don't mention it).",
+        "unnamed": " (the latest don't mention it).",
         "unread": " (I can't read them right now).",
         "named": ". One of {day} mentions it: {title}",
         "in_park": "Part of it is in Yangmingshan National Park: look at {} too",
         "park": "the park's notices",
-        "unnamed_park": " (those of the last six months don't mention these trails).",
+        "unnamed_park": " (none of the last six months mentions it).",
+        "in_scenic": "It's in a national scenic area: look at {} too",
+        "scenic": "its notices",
+        "unnamed_scenic": " (the latest don't say it's closed).",
         "in_new_taipei": "Part of it is in New Taipei: look at {} too",
         "closures": "New Taipei's list of closed trails",
         "unread_list": " (I can't read it right now).",
@@ -262,6 +268,7 @@ COUNTIES = {TAIPEI_CITY: 63, NEW_TAIPEI: 65}  # their numbers there
 CITY = "https://www.geo.gov.taipei/"
 CITY_NOTICES = f"{CITY}News.aspx?n=AFC545DE0EBF76A8&sms=78D644F2755ACCAA"
 PARK_SITE = "https://www.ymsnp.gov.tw/ch"
+SCENIC_SITE = "https://www.northguan-nsa.gov.tw/"
 NEW_TAIPEI_SITE = "https://newtaipei.travel"
 UNDER_A_PICTURE = 1024
 LONG = 90  # characters of a line in New Taipei's list
@@ -436,6 +443,9 @@ def _open(outing: Outing, language: str) -> list[str]:
             until = f"{line.until.day} {line.until:%B}" if line.until else ""
             text = line.text if len(line.text) <= LONG else f"{line.text[: LONG - 1]}…"
             lines[-1] += says[what].format(text=_safe(text), day=until)
+    if outing.hike.scenic:
+        lines.append(says["in_scenic"].format(_link(SCENIC_NOTICES, says["scenic"])))
+        lines[-1] += told(outing.scenic, SCENIC_SITE, SCENIC_NOTICES, "unnamed_scenic")
     return lines
 
 
@@ -480,6 +490,12 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
         _link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"),
         _link(PARK_SITE, "陽明山國家公園管理處" if chinese else "Yangmingshan National Park Headquarters"),
         _link(NEW_TAIPEI_SITE, "新北市政府觀光旅遊局" if chinese else "New Taipei's Tourism and Travel Department"),
+        _link(
+            SCENIC_SITE,
+            "北海岸及觀音山國家風景區管理處"
+            if chinese
+            else "North Coast and Guanyinshan National Scenic Area Headquarters",
+        ),
         "OSRM",
         "Google Maps",
     ]

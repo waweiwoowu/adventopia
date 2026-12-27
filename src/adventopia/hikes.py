@@ -48,7 +48,7 @@ class Hike:
     english: str
     why: str
     why_english: str
-    trails: tuple[int, ...]  # the cities' numbers
+    trails: tuple[str, ...]  # their numbers, as places/hikes.csv has them
     districts: tuple[str, ...]  # whose forecasts count, each with its city; first the one where it starts
     start: End
     via: tuple[Stop, ...]
@@ -62,6 +62,7 @@ class Hike:
     note_english: str
     notices: tuple[str, ...]  # the words by which Taipei's notices would name it
     park: tuple[str, ...]  # the same for the national park's notices, if part of it is in there
+    scenic: tuple[str, ...]  # and for those of the scenic area around 觀音山
     closures: tuple[str, ...]  # and for New Taipei's list of closed trails
     still_open: tuple[str, ...]  # the words by which a line there says that this way is open all the same
 
@@ -111,6 +112,7 @@ def load(text: str | None = None) -> Hikes:
                 "closed": date.fromisoformat(row["closed"]) if row["closed"] else None,
                 "notices": tuple(row["notices"]),
                 "park": tuple(row["park"]),
+                "scenic": tuple(row["scenic"]),
                 "closures": tuple(row["closures"]),
                 "still_open": tuple(row["still_open"]),
             }

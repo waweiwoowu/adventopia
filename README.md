@@ -95,8 +95,8 @@ and for a slip such as 丁溪 it offers similar names.
 
 - **Chance draws only stations worth a trip:** about 90 of the 155, each with two good places or a great one. With
   `/mrt` you can choose any of the 155.
-- **35 hikes,** 26 in Taipei and nine in New Taipei, made of 74 of the two cities' trails. Each begins and ends at a
-  metro station, or at a stop of a bus that runs all day, every day.
+- **36 hikes,** 26 in Taipei and ten in New Taipei, made of 78 of the two cities' trails. Each begins and ends at a
+  metro station, or at a stop with a bus all day, every day.
 - **A map in the message:** the way, its stops in order, the other paths, and a line for every 20 metres up. It's a
   picture, so your phone still has it on a hill without signal, once you have opened it.
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
@@ -109,7 +109,7 @@ and for a slip such as 丁溪 it offers similar names.
   something to eat where it ends.
 - **The last bus home:** for a hike that ends at a bus stop, it says when the last bus leaves its first stop, on the day
   of the week when that's earliest. It comes by the hike's stop later than that.
-- **A hike and half a day from every station:** 32 have a hike of their own, and 88 half a day. From the others it takes
+- **A hike and half a day from every station:** 33 have a hike of their own, and 88 half a day. From the others it takes
   the nearest, by the stops, the changes and the bus up the hill, and 再遠一點 gives the next nearest. The rules for
   weather and daylight are the same. If it leaves out a nearer one, it says which and why.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
@@ -119,7 +119,8 @@ and for a slip such as 丁溪 it offers similar names.
   and the points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
-  calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too.
+  calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too. So do
+  the scenic area's for 觀音山, if they say that something is closed.
 
 ## Run your own
 
@@ -141,9 +142,9 @@ Google wants a key with a billing account. A half day takes three or four questi
 which are free. That holds if nothing else uses the same billing account.
 
 Stations need nothing but Telegram, since the places are in the image. For a hike it also reads the weather office's
-forecasts, the notices of Taipei and the national park, and New Taipei's list of closed trails. They are public and
-need no key. It comes back by itself after a crash, and after a reboot once Docker runs. To update it, `git pull` and
-start it again as in step 2.
+forecasts, the notices of Taipei, the national park and the scenic area around 觀音山, and New Taipei's list of closed
+trails. They are public and need no key. It comes back by itself after a crash, and after a reboot once Docker runs. To
+update it, `git pull` and start it again as in step 2.
 
 To rehearse a change first, give a test bot's token to `.env.staging`, and start `docker-compose.staging.yml`. Its first
 lines have the commands.
@@ -156,11 +157,11 @@ uv run --no-sync python scripts/prove.py
 ```
 
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
-the pages of both cities and the park, and Google, which writes and taps as people would. It checks 1,000 stations, 750
-hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from the park, New Taipei
-or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names and numbers, the
-nearest hike and half day from each, buttons that are gone, four restarts, and that strangers get no answer, in about 45
-seconds. The first run takes longer, since it downloads what the image is made of.
+the pages of both cities, the park and the scenic area, and Google, which writes and taps as people would. It checks
+1,000 stations, 750 hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from
+the park, New Taipei or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names
+and numbers, the nearest hike and half day from each, buttons that are gone, four restarts, and that strangers get no
+answer, in about 45 seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
@@ -211,7 +212,8 @@ under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/
 - **Most of the sights, and New Taipei's trails:** 交通部觀光署 2026
   [觀光資訊資料庫](https://data.gov.tw/dataset/7777).
 - **Taipei's trails:** 臺北市政府工務局大地工程處 2026 [臺北市列管登山步道](https://data.gov.tw/dataset/145689).
-- **The buses:** 臺北市公共運輸處 2026 [路線、站牌與班表](https://data.gov.tw/dataset/129028).
+- **The buses:** 臺北市公共運輸處 2026 路線、站牌與班表, of [Taipei](https://data.gov.tw/dataset/129028) and
+  [New Taipei](https://data.gov.tw/dataset/129020).
 - **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729). Taipei's
   sheets are in `places/terrain.zip`, and those around New Taipei's hikes in `places/terrain-newtaipei.zip`, unchanged
   and under their own licence, the last one below.
@@ -225,6 +227,12 @@ For the five hikes in Yangmingshan National Park, it also reads the [notices](ht
 of the 陽明山國家公園管理處. The park has no feed that works, so this is the list behind that page. Its
 [open data statement](https://www.ymsnp.gov.tw/ch/sglarticle/government-open-data-statement) lets anyone use what is on
 its site, free and without asking, if they name the source.
+
+For the hike on 觀音山, it also reads the
+[notices](https://www.northguan-nsa.gov.tw/user/article.aspx?Lang=1&SNo=03000118) of the 交通部觀光署
+北海岸及觀音山國家風景區管理處. Its
+[open data statement](https://www.northguan-nsa.gov.tw/user/article.aspx?Lang=1&SNo=03006586) lets anyone do the same,
+except with works that it marks.
 
 For the hikes in New Taipei, it also reads the [list of closed trails](https://newtaipei.travel/zh-tw/news/detail/1480)
 of the 新北市政府觀光旅遊局, whose [open data statement](https://newtaipei.travel/zh-tw/siteinformation/gwoia) lets anyone

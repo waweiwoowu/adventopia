@@ -5,10 +5,10 @@ are gone, strangers, restarts, and no data sources.
     uv run --no-sync python scripts/prove.py
 
 It builds the image and starts it as staging does, on a Docker network with no way out. A stand-in for Telegram, the
-weather office, Taipei's and the national park's notices, New Taipei's list of closed trails, and Google (this same
-file, in a second container) writes and taps as people would, and checks every answer against places.json and
-hikes.json. It needs Docker, no token or key, and about a minute once the image's base is there. It exits with 1 if
-anything is wrong."""
+weather office, the notices of Taipei, the national park and the scenic area, New Taipei's list of closed trails, and
+Google (this same file, in a second container) writes and taps as people would, and checks every answer against
+places.json and hikes.json. It needs Docker, no token or key, and about a minute once the image's base is there. It
+exits with 1 if anything is wrong."""
 
 import contextlib
 import html
@@ -85,6 +85,7 @@ def outside() -> int:
             "WEATHER_URL": "http://telegram:8081",
             "NOTICES_URL": "http://telegram:8081/notices",
             "PARK_URL": "http://telegram:8081/park",
+            "SCENIC_URL": "http://telegram:8081/scenic",
             "CLOSURES_URL": "http://telegram:8081/closures",
             "GOOGLE_MAPS_API_KEY": KEY,
             "GOOGLE_URL": "http://telegram:8081",
@@ -320,6 +321,12 @@ PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, who
 PARKS_OLD_NOTICE = "坪頂古圳步道 <修繕>" + "，部分路段請改道" * 20  # too long to go under a picture in English
 PARKS_OTHERS = "竹子湖的故事館閉館"  # a museum: the hike of that name comes up, without the notice
 PARK_PAGE = "https://www.ymsnp.gov.tw/ch/titlelist/news"
+# The scenic area's. Its own name has the hill in it.
+FESTIVAL = ("觀音觀鷹", "北海岸及觀音山國家風景區管理處邀您登硬漢嶺")  # new, but nothing is closed: the hike comes up
+BEACH = ("沙灘封閉", "北海岸及觀音山國家風景區管理處因風浪大關閉沙灘")  # new and closed, but elsewhere: the same
+ROCKS = ("楓櫃斗湖步道 <落石>", "")  # from three weeks ago: the hike comes up, with the notice
+SLIDE = ("硬漢嶺步道崩塌", "")  # from two days ago, but only in a STORM: then the hike must not come up
+SCENIC_PAGE = "https://www.northguan-nsa.gov.tw/user"
 # New Taipei's list, a line for each of five districts.
 SHUT_THERE = "鳶山步道崩塌，暫停開放"  # without an end: the hike must not come up
 ENDING = "大同山步道封閉至"  # today: the hike comes up only for tomorrow
@@ -331,10 +338,11 @@ LIST_PAGE = "https://newtaipei.travel/zh-tw/news/detail/1480"
 
 
 class Outdoors:
-    """opendata.cwa.gov.tw's files, the feed of www.geo.gov.taipei, the list of www.ymsnp.gov.tw and the page of
-    newtaipei.travel, in the weather that `sky` says. In a STORM it thunders all of today, and tomorrow from noon on,
-    but in one district on all the days, and the park and New Taipei's page don't answer. It's as when it's FINE in the
-    HALF, but New Taipei's forecast doesn't answer. In a TYPHOON there's a warning until the fourth day."""
+    """opendata.cwa.gov.tw's files, the feeds of www.geo.gov.taipei and www.northguan-nsa.gov.tw, the list of
+    www.ymsnp.gov.tw and the page of newtaipei.travel, in the weather that `sky` says. In a STORM it thunders all of
+    today, and tomorrow from noon on, but in one district on all the days, and the park and New Taipei's page don't
+    answer. It's as when it's FINE in the HALF, but New Taipei's forecast doesn't answer. In a TYPHOON there's a warning
+    until the fourth day."""
 
     def __init__(self) -> None:
         self.sky = FINE
@@ -361,6 +369,8 @@ class Outdoors:
             return b"" if self.sky == STORM else self._list(now.date()).encode()
         if path == "/park":
             return b"" if self.sky == STORM else json.dumps(self._park(now)).encode()
+        if path == "/scenic":
+            return self._scenic(now.date()).encode()
         assert path == "/notices", path
         items = "".join(
             f"<item><title>{html.escape(title)}</title><link>https://www.geo.gov.taipei/News_Content.aspx</link>"
@@ -382,6 +392,18 @@ class Outdoors:
             {"id": id, "title": html.escape(title), "content": None, "publish_up": at(up), "publish_down": at(down)}
             for id, (title, up, down) in enumerate(rows, 1)
         ]
+
+    def _scenic(self, today: date) -> str:
+        """The scenic area's feed: days without an hour, HTML in the text, and addresses that are still http."""
+        rows = [(FESTIVAL, 1), (BEACH, 1), (ROCKS, 21), *([(SLIDE, 2)] if self.sky == STORM else [])]
+        page = html.escape(f"{SCENIC_PAGE}/Article.aspx?Lang=1&SNo=".replace("https", "http"))
+        items = "".join(
+            f"<item><title>{html.escape(title)}</title><link>{page}{number}</link>"
+            f"<description><![CDATA[<p>{text}</p>]]></description>"
+            f"<PubDate>{today - timedelta(days=days)}</PubDate></item>"
+            for number, ((title, text), days) in enumerate(rows, 1)
+        )
+        return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>{items}</channel></rss>'
 
     def _list(self, today: date) -> str:
         """New Taipei's page, which mixes line breaks with lists."""
@@ -552,15 +574,19 @@ SAYS = {  # in Chinese, and in English
 }
 SAYS_OF_HIKES = {
     "zh": (["🎲 再抽一座山", "🗺 看路線", "🚇 怎麼去"], "步道是否開放沒有查", ("今天 ", "明天 ")),
-    "en": (["🎲 Another hike", "🗺 The route", "🚇 Getting there"], "Nobody checked whether", ("Today, ", "tomorrow, ")),
+    "en": (["🎲 Another hike", "🗺 The route", "🚇 Getting there"], "Nobody checked if", ("Today, ", "tomorrow, ")),
 }
 SAYS_OF_THE_PARK = {
     "zh": ("有一段在陽明山國家公園，也請看園方的公告", "（我現在讀不到）。", "（近半年的沒提到這些步道）。"),
     "en": (
         "Part of it is in Yangmingshan National Park: look at the park's notices too",
         " (I can't read them right now).",
-        " (those of the last six months don't mention these trails).",
+        " (none of the last six months mentions it).",
     ),
+}
+SAYS_OF_THE_HILL = {
+    "zh": ("這裡是國家風景區，也請看管理處的公告。", " 有一則提到這裡："),
+    "en": ("It's in a national scenic area: look at its notices too. ", " mentions it: "),
 }
 SAYS_OF_THE_LIST = {
     "zh": (
@@ -607,7 +633,7 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
         "with a hike": "⛰️ Half a day at ",
         "after": "🍜 After the hike: ",
         "eat at": "something to eat near {}",
-        "last": "the last one leaves its terminal at {}",
+        "last": "the last leaves its terminal at {}",
     },
 }
 SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h)
@@ -694,6 +720,8 @@ class Proof:
             hike["name"] for hike in hikes if any(word in PARKS_NEW_NOTICE for word in hike["park"])
         }
         assert (len(self.named), len(self.named_by_the_park)) == (2, 1), (self.named, self.named_by_the_park)
+        self.on_the_hill = {hike["name"] for hike in hikes if hike["scenic"]}
+        assert self.on_the_hill == {"觀音山硬漢嶺"}, self.on_the_hill
         self.over_there = {hike["name"] for hike in hikes if any(NEW_TAIPEI in one for one in hike["districts"])}
         self.listed = {  # by name, the line of New Taipei's list
             hike["name"]: line
@@ -820,6 +848,10 @@ class Proof:
             self.check_the_park(name, park, message["html"], language)
         else:
             assert "ymsnp.gov.tw" not in message["html"], message["html"]
+        if name in self.on_the_hill:
+            self.check_the_hill(name, lines[-1], message["html"], language)
+        else:
+            assert "northguan-nsa.gov.tw" not in message["html"], message["html"]
 
         when = next(line for line in lines if line.startswith("📅"))
         dates = [self.today() + timedelta(days=ahead) for ahead in range(2)]
@@ -1000,6 +1032,14 @@ class Proof:
             old = name.startswith("坪頂古圳")
             assert (PARKS_OLD_NOTICE in line, f'<a href="{PARK_PAGE}/2">' in html) == (old, old), line
             assert old or line.endswith(unnamed), line
+
+    def check_the_hill(self, name: str, line: str, html: str, language: str) -> None:
+        """What the message says about the scenic area's notices: the old one, and nothing of the others."""
+        assert self.outdoors.sky != STORM, f"{name} is in a new notice of the scenic area's"
+        nobody, mentions = SAYS_OF_THE_HILL[language]
+        assert line.startswith(nobody) and line.endswith(mentions + ROCKS[0]), line
+        assert f'<a href="{SCENIC_PAGE}/article.aspx?Lang=1&amp;SNo=03000118">' in html, html
+        assert f'<a href="{SCENIC_PAGE}/Article.aspx?Lang=1&amp;SNo=3">' in html, html
 
     def check_the_list(self, name: str, lines: list[str], html: str, language: str, ahead: int) -> None:
         """What the message says about New Taipei's list, which the bot can't read in a STORM."""
@@ -1212,7 +1252,7 @@ class Proof:
         storm = self.outdoors.sky == STORM  # then nobody can read the park's notices, and New Taipei's list
         return {
             "closed": self.shut if storm else self.shut | self.shut_there,
-            "noticed": self.named if storm else self.named | self.named_by_the_park,
+            "noticed": self.named | (self.on_the_hill if storm else self.named_by_the_park),
             "unread": self.over_there if self.outdoors.sky == HALF else set(),
             "weather": self.flooded if storm else set(),
         }
@@ -1369,6 +1409,7 @@ class Proof:
             assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
             assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
             assert "www.ymsnp.gov.tw" in help["html"] and "newtaipei.travel" in help["html"], help["html"]
+            assert "www.northguan-nsa.gov.tw" in help["html"], help["html"]
         menu = self.brings(len(telegram.sent), BEN, "m")
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("好")
         self.language[BEN] = "zh"
@@ -1426,7 +1467,7 @@ class Proof:
         assert climbs > TRIPS // 20 or 13 <= hour < 18, climbs
         assert telegram.uploads.pop(forgotten) == 2 and set(telegram.uploads.values()) == {1}, telegram.uploads.values()
         open_ = self.hikes.keys() - self.shut - self.named
-        dry = open_ - self.flooded
+        dry = open_ - self.flooded - self.on_the_hill
         assert in_the_storm == dry, f"never drawn: {dry - in_the_storm}"
         told = open_ - self.named_by_the_park - self.shut_there
         assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(told)}, round_
@@ -1471,6 +1512,11 @@ class Proof:
             "The park",
             f"never {'、'.join(self.named_by_the_park)}, which its notice names; when it didn't answer, its "
             f"{len(park)} open hikes came up, and each message said so",
+        )
+        report(
+            "The scenic area",
+            f"{'、'.join(self.on_the_hill)} came with its old notice, whatever a new one said of a festival there or a "
+            "closed beach, and never once a new one closed it",
         )
         beside, ended, ending = (
             next(name for name, line in self.listed.items() if line == one) for one in (BESIDE, ENDED, ENDING)
