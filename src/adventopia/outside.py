@@ -1,31 +1,35 @@
-"""What the bot reads elsewhere, for its hikes only: the weather office's forecast and warnings, and the notices of the
-city and of Yangmingshan National Park about their trails. All four are public, and cost nothing."""
+"""What the bot reads elsewhere, for its hikes only: the weather office's forecasts and warnings, the notices of Taipei
+and of Yangmingshan National Park about their trails, and New Taipei's list of closed ones. All of it is public, and
+costs nothing."""
 
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html import unescape
-from re import sub
 from time import monotonic
 from typing import Any
 from xml.etree import ElementTree
 
 import httpx
 
+from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY
 from adventopia.when import TAIPEI, Alert, Forecast, Slot
 
 log = logging.getLogger(__name__)
 
 WEATHER = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com"
-FORECAST = "/Forecast/F-D0047-061.json"  # Taipei's districts: four days, in slots of three hours, new every six hours
+# The districts of Taipei, and of New Taipei: four days, in slots of three hours, new every six hours.
+FORECASTS = ("/Forecast/F-D0047-061.json", "/Forecast/F-D0047-069.json")
 WARNINGS = "/Warning/W-C0033-001.json"  # those in force, by city and county
-NOTICES = "https://www.geo.gov.taipei/OpenData.aspx?SN=00B152082FDB7BBE"  # the city's five newest
+NOTICES = "https://www.geo.gov.taipei/OpenData.aspx?SN=00B152082FDB7BBE"  # Taipei's five newest
 PARK_NOTICES = "https://www.ymsnp.gov.tw/ch/titlelist/news"  # the park's page for people, with one below it for each
 PARK = "https://www.ymsnp.gov.tw/sites/www.ymsnp.gov.tw/ch/main/news/list.json"  # what that page reads: all since 2020
+CLOSURES = "https://newtaipei.travel/zh-tw/news/detail/1480"  # New Taipei's list, a page for people
 
 FRESH, RETRY, KEPT = 10 * 60, 60, 40 * 60  # seconds until it reads again, after a failure, and that an answer counts
 PATIENCE = 15  # seconds, since somebody waits
@@ -43,20 +47,34 @@ class Notice:
 
 
 @dataclass(frozen=True)
+class Closure:
+    """A line of New Taipei's list of closed trails. Some stay on it long after the trail is open again."""
+
+    district: str  # with its city; empty if it doesn't say
+    text: str
+    until: date | None  # the last day; None if it doesn't say one
+    over: bool = False  # it only says that something is repaired
+
+    def on(self, day: date) -> bool:
+        return not self.over and (self.until is None or day <= self.until)
+
+
+@dataclass(frozen=True)
 class News:
-    """What is known now. None for what can't be read."""
+    """What is known now. None for what can't be read, and no districts of a city whose forecast can't be."""
 
     forecast: Forecast | None
     alerts: tuple[Alert, ...] | None
-    notices: tuple[Notice, ...] | None  # the city's
+    notices: tuple[Notice, ...] | None  # Taipei's
     park: tuple[Notice, ...] | None  # the national park's
+    closures: tuple[Closure, ...] | None  # New Taipei's
 
 
 def read_forecast(body: bytes) -> Forecast:
     data = json.loads(body)["cwaopendata"]["Dataset"]
     if datetime.now(TAIPEI) - _time(data["DatasetInfo"]["IssueTime"]) > OLD:
         raise ValueError("the forecast is more than a day old")
-    districts = {}
+    city, districts = data["Locations"]["LocationsName"], {}
     for district in data["Locations"]["Location"]:
         said = {element["ElementName"]: element["Time"] for element in district["WeatherElement"]}
         weather = {part["StartTime"]: part["ElementValue"]["Weather"] for part in said["天氣現象"]}
@@ -66,25 +84,26 @@ def read_forecast(body: bytes) -> Forecast:
             if chance.isdigit():  # a slot without one is left out, and so unknown
                 storm = "雷" in weather[part["StartTime"]]
                 slots.append(Slot(_time(part["StartTime"]), _time(part["EndTime"]), int(chance), storm))
-        districts[district["LocationName"]] = tuple(slots)
+        districts[city + district["LocationName"]] = tuple(slots)
     return districts
 
 
 def read_warnings(body: bytes) -> tuple[Alert, ...]:
-    """Taipei's."""
+    """Both cities'."""
     places = json.loads(body)["cwaopendata"]["dataset"]["location"]
-    city = {place["locationName"]: place["hazardConditions"] for place in places}["臺北市"]
-    hazards = city["hazards"] if city else []
+    said = {place["locationName"]: place["hazardConditions"] for place in places}
     alerts = []
-    for hazard in hazards if isinstance(hazards, list) else [hazards]:
-        start, end = _time(hazard["validTime"]["startTime"]), hazard["validTime"].get("endTime")
-        name = hazard["info"]["phenomena"] + hazard["info"]["significance"]
-        alerts.append(Alert(name, start, _time(end) if end else start + TYPHOON))
+    for city in (TAIPEI_CITY, NEW_TAIPEI):
+        hazards = said[city]["hazards"] if said[city] else []
+        for hazard in hazards if isinstance(hazards, list) else [hazards]:
+            start, end = _time(hazard["validTime"]["startTime"]), hazard["validTime"].get("endTime")
+            name = hazard["info"]["phenomena"] + hazard["info"]["significance"]
+            alerts.append(Alert(name, start, _time(end) if end else start + TYPHOON, city))
     return tuple(alerts)
 
 
 def read_notices(body: bytes) -> tuple[Notice, ...]:
-    """The city's, the newest first."""
+    """Taipei's, the newest first."""
 
     def text(item: Any, tag: str) -> str:
         return _plain(unescape(item.findtext(tag)))
@@ -112,8 +131,53 @@ def read_park(body: bytes) -> tuple[Notice, ...]:
     return _newest_first(notices)
 
 
+ARTICLE = re.compile(r"<section[^>]*manual-script-blk[^>]*>(.*?)</section>", re.DOTALL)
+LINE_ENDS = re.compile(r"<(?:br|/?(?:p|div|li|ol|ul))\b[^>]*>")
+DISTRICTS = re.compile(r"【([^】]*區)】")  # above the lines of a district, or of a few
+NUMBER = re.compile(r"^\s*(?:\d+\.(?!\d)|[(（]\d+[)）])")  # a line's own, but not the 0.3 of a kilometre
+DAY = re.compile(r"(至?)\s*(?:(\d{3,4})年)?(\d{1,2})月(\d{1,2})日")
+REPAIRED = re.compile("已[^，。]*(?:完成|完工|恢復|開放)|恢復開放|重新開放")
+SHUT = re.compile("封閉|關閉|暫停|暫不|停止|禁止")
+
+
+def read_closures(body: bytes) -> tuple[Closure, ...]:
+    """New Taipei's, in the order of the page: the districts, each with its trails below it."""
+    if (article := ARTICLE.search(body.decode())) is None:
+        raise ValueError("the page has another form")
+    districts, closures = [""], []
+    for line in map(_plain, LINE_ENDS.split(article[1])):
+        if (above := DISTRICTS.match(line)) is not None:
+            districts, line = [NEW_TAIPEI + name for name in re.findall(r"\w+區", above[1])], line[above.end() :]
+        if text := NUMBER.sub("", line).strip():
+            over = REPAIRED.search(text) is not None and SHUT.search(text) is None
+            closures += [Closure(district, text, _last_day(text), over) for district in districts]
+    if not closures:
+        raise ValueError("no closed trails, though there always are some")
+    return tuple(closures)
+
+
+def _last_day(text: str) -> date | None:
+    """The last one that comes after 至. One without a year is in that of the day before it in the text, or in the next:
+    「115年8月27日至10月9日」."""
+    days: list[date] = []
+    year, before = 0, (0, 0)
+    for to, said, month, day in DAY.findall(text):
+        this = int(month), int(day)
+        if said:
+            year = int(said) + (1911 if len(said) == 3 else 0)  # of the Republic, or as the world counts
+        elif year and this < before:
+            year += 1
+        before = this
+        if to and year:
+            try:
+                days.append(date(year, *this))
+            except ValueError:  # there is no such day
+                return None
+    return max(days, default=None)
+
+
 def _plain(html: str) -> str:
-    return " ".join(unescape(sub(r"<[/!a-zA-Z][^>]*>", " ", html)).split())
+    return " ".join(unescape(re.sub(r"<[/!a-zA-Z][^>]*>", " ", html)).split())
 
 
 def _newest_first(notices: list[Notice]) -> tuple[Notice, ...]:
@@ -131,7 +195,7 @@ def _posted(text: str | None) -> datetime:
     return parsedate_to_datetime(text or "")
 
 
-# No answer, an error, or not what these four have always said.
+# No answer, an error, or not what they have always said.
 UNREADABLE = (httpx.HTTPError, TimeoutError, ElementTree.ParseError, ValueError, LookupError, TypeError, AttributeError)
 
 
@@ -158,23 +222,27 @@ class _Source[T]:
 
 
 class Outside:
-    def __init__(self, weather: str = WEATHER, notices: str = NOTICES, park: str = PARK) -> None:
+    def __init__(
+        self, weather: str = WEATHER, notices: str = NOTICES, park: str = PARK, closures: str = CLOSURES
+    ) -> None:
         self._client = httpx.AsyncClient(timeout=10, follow_redirects=True)
-        self._forecast = _Source(weather + FORECAST, read_forecast)
+        self._forecasts = [_Source(weather + forecast, read_forecast) for forecast in FORECASTS]
         self._warnings = _Source(weather + WARNINGS, read_warnings)
         self._notices = _Source(notices, read_notices)
         self._park = _Source(park, read_park)
+        self._closures = _Source(closures, read_closures)
 
     async def news(self) -> News:
         client = self._client
-        return News(
-            *await asyncio.gather(
-                self._forecast.now(client),
-                self._warnings.now(client),
-                self._notices.now(client),
-                self._park.now(client),
-            )
+        forecasts, alerts, notices, park, closures = await asyncio.gather(
+            asyncio.gather(*(forecast.now(client) for forecast in self._forecasts)),
+            self._warnings.now(client),
+            self._notices.now(client),
+            self._park.now(client),
+            self._closures.now(client),
         )
+        districts = {district: slots for forecast in forecasts if forecast for district, slots in forecast.items()}
+        return News(districts or None, alerts, notices, park, closures)
 
     async def close(self) -> None:
         await self._client.aclose()

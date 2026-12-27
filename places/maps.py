@@ -150,7 +150,7 @@ CELL = 20  # metres between two heights, as in the model
 
 
 def _hills(picture: Image.Image, frame: Frame, terrain: Heights) -> None:
-    """The light from the north-west, and a line every 20 metres up. The model ends at the city's border."""
+    """The light from the north-west, and a line every 20 metres up, as far as the model goes."""
     step = CELL * frame.scale
     columns, rows = (math.ceil(side / step) + 1 for side in frame.size)
 

@@ -88,7 +88,8 @@ def hikes(start: str) -> list[str]:
 
 
 def test_a_stations_own_hikes_come_first_then_the_nearest() -> None:
-    assert hikes("頂溪")[0] == "仙跡岩"
+    assert hikes("頂溪")[:2] == ["烘爐地–南勢角山", "仙跡岩"]  # three stops, and five with a change
+    assert hikes("新店")[:3] == ["獅頭山", "獅頭山–大香山–貓空", "和美山–碧潭"]  # as the table has them
     assert set(hikes("新北投")[:2]) == {"軍艦岩–丹鳳山", "中正山"}  # which end there
     assert hikes("象山")[:2] == ["象山", "土庫岳–更寮古道"]  # the second only by bus
     assert set(hikes("石牌")[:5]) == {"軍艦岩–丹鳳山", "竹子湖", "陽峰古道–龍鳳谷", "天母古道", "橫嶺古道–半嶺步道"}

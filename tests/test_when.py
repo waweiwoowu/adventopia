@@ -4,13 +4,14 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from adventopia.hikes import load
+from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, load
 from adventopia.when import DARK, RAIN, STORM, TAIPEI, WARNING, WET, Alert, Window, sunset, window
 from tests.weather import MONDAY, forecast
 
 HIKES = load().hikes
 EASY = HIKES["zhongyishan"]  # two hours, in one district
 ROCKY = HIKES["jinmianshan"]  # over rocks, so it has a note
+OVER_THE_BORDER = HIKES["daxiangshan"]  # from New Taipei to Taipei
 TODAY = MONDAY.date()
 
 
@@ -55,14 +56,15 @@ def test_down_before_the_storm_and_not_after_it() -> None:
     assert isinstance(look, Window)
     assert (look.first, look.last, look.down, look.before) == (at(10), at(10), at(12), STORM)
     assert window(EASY, TODAY, at(9, 1), noon, (), dry=False) == STORM
-    assert window(EASY, TODAY, MONDAY, forecast(), [Alert("大雨特報", at(6), at(11))], dry=False) == STORM
+    alert = Alert("大雨特報", at(6), at(11), TAIPEI_CITY)
+    assert window(EASY, TODAY, MONDAY, forecast(), [alert], dry=False) == STORM
     over = forecast(storm=[3])  # but the trail is still a mess
     assert window(EASY, TODAY, MONDAY, over, (), dry=False) == STORM
 
 
 def test_another_days_storm_leaves_this_one_alone() -> None:
     fine = window(EASY, TODAY, MONDAY, forecast(), (), dry=True)
-    later = Alert("大雨特報", at(6, day=1), at(18, day=1))
+    later = Alert("大雨特報", at(6, day=1), at(18, day=1), TAIPEI_CITY)
     assert window(EASY, TODAY, MONDAY, forecast(storm=[18, 36], rain=[18, 36]), [later], dry=True) == fine
     assert window(EASY, TODAY + timedelta(days=1), MONDAY, forecast(), [later], dry=True) == STORM
 
@@ -82,14 +84,32 @@ def test_likely_rain_passes() -> None:
 def test_rocks_stay_slippery_after_rain_and_any_warning_is_too_much() -> None:
     assert isinstance(window(ROCKY, TODAY, at(5), forecast(), (), dry=True), Window)
     assert window(ROCKY, TODAY, at(5), forecast(rain=[0]), (), dry=True) == RAIN  # before dawn
-    wind = Alert("陸上強風特報", at(0), at(23))
+    wind = Alert("陸上強風特報", at(0), at(23), TAIPEI_CITY)
     assert window(ROCKY, TODAY, at(5), forecast(), [wind], dry=True) == WARNING
     assert isinstance(window(EASY, TODAY, at(5), forecast(), [wind], dry=True), Window)
 
 
+def test_a_warning_counts_only_in_its_own_city() -> None:
+    for city, stormy in ((TAIPEI_CITY, EASY), (NEW_TAIPEI, HIKES["hongludi"])):
+        rain = Alert("大雨特報", at(6), at(18), city)
+        for hike in (EASY, HIKES["hongludi"]):
+            look = window(hike, TODAY, at(5), forecast(), [rain], dry=True)
+            assert look == STORM if hike is stormy else isinstance(look, Window)
+        assert window(OVER_THE_BORDER, TODAY, at(5), forecast(), [rain], dry=True) == STORM
+
+
+def test_the_forecast_counts_in_each_district_on_the_way() -> None:
+    assert OVER_THE_BORDER.cities == (NEW_TAIPEI, TAIPEI_CITY)
+    for district in OVER_THE_BORDER.districts:
+        stormy = {**forecast(), district: forecast(storm=[9])[district]}
+        assert window(OVER_THE_BORDER, TODAY, at(5), stormy, (), dry=True) == STORM
+        unknown = {name: slots for name, slots in forecast().items() if name != district}
+        assert window(OVER_THE_BORDER, TODAY, at(5), unknown, (), dry=True) == STORM
+
+
 def test_hours_that_nobody_forecast_count_as_a_storm() -> None:
-    whole = forecast()["北投區"]
-    gap = {"北投區": [slot for slot in whole if slot.start != at(12)]}
+    whole = forecast()["臺北市北投區"]
+    gap = {"臺北市北投區": [slot for slot in whole if slot.start != at(12)]}
     assert window(EASY, TODAY, MONDAY, gap, (), dry=True) == STORM
     assert window(EASY, TODAY, MONDAY, {}, (), dry=True) == STORM
     assert window(EASY, TODAY + timedelta(days=4), MONDAY, forecast(), (), dry=True) == STORM
@@ -99,6 +119,7 @@ def test_never_too_late_and_never_in_heavy_rain() -> None:
     """Random weather, clocks and hikes. The rules are checked minute by minute, not the way that when.py does it."""
     luck = random.Random(7)
     kinds = ("大雨特報", "豪雨特報", "陸上颱風警報", "陸上強風特報", "濃霧特報")
+    cities = (TAIPEI_CITY, NEW_TAIPEI)
     walks = 0
     for _ in range(4000):
         now = at(0) + timedelta(minutes=luck.randrange(36 * 60))
@@ -109,7 +130,10 @@ def test_never_too_late_and_never_in_heavy_rain() -> None:
             for district, slots in forecast().items()
         }
         starts = [at(0) + timedelta(hours=luck.randrange(-12, 72)) for _ in range(luck.choice((0, 0, 0, 1, 2)))]
-        alerts = [Alert(luck.choice(kinds), start, start + timedelta(hours=luck.randrange(1, 24))) for start in starts]
+        alerts = [
+            Alert(luck.choice(kinds), start, start + timedelta(hours=luck.randrange(1, 24)), luck.choice(cities))
+            for start in starts
+        ]
         hike, dry = luck.choice(list(HIKES.values())), luck.random() < 0.7
         day = now.date() + timedelta(days=luck.randrange(3))
         look = window(hike, day, now, weather, alerts, dry)
@@ -130,6 +154,7 @@ def test_never_too_late_and_never_in_heavy_rain() -> None:
                 assert not dry or all(slot.rain < WET for slot in then)
                 minute += timedelta(minutes=10)
             in_force = [alert for alert in alerts if alert.start < done and alert.end > start]
+            in_force = [alert for alert in in_force if any(alert.city in district for district in hike.districts)]
             assert not in_force or (not hike.note and not any(alert.storm for alert in in_force))
         assert look.first <= look.last
     assert walks > 800

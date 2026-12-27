@@ -9,9 +9,9 @@ from urllib.parse import urlencode
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.google import Restaurant
-from adventopia.hikes import End, Hike, Hikes, Point, Stop
+from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, End, Hike, Hikes, Point, Stop
 from adventopia.metro import Ride, Way
-from adventopia.outside import PARK_NOTICES, Notice
+from adventopia.outside import CLOSURES, PARK_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
 from adventopia.trip import Climb, Trip, Visit
 
@@ -49,8 +49,8 @@ SAYS = {
         "first": "🎲 抽一站",
         "help": "🎲 大台北 {of} 個捷運與輕軌站，值得跑一趟的有 {worth} 個。我抽一站，附上走路 15 分鐘內的景點。"
         "🌙 是夜市。\n"
-        "⛰️ 台北市 {trails} 條登山步道裡的 {used} 條，排成 {hikes} 條捷運或公車到得了的路線。我抽一條，"
-        "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n"
+        "⛰️ 台北市和新北市的 {hikes} 條山路，捷運或公車都到得了。我抽一條，看氣象署的預報避開大雨，"
+        "也算好最晚幾點起登，天黑前下得了山。\n"
         "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n"
         "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
         "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n\n"
@@ -82,6 +82,7 @@ SAYS = {
         "not_warning": "有氣象署的警特報",
         "not_closed": "步道還沒開放",
         "not_noticed": "步道剛有公告",
+        "not_unread": "我現在讀不到那裡的天氣預報",
         "not_weather": "這三天天氣都不合適",
         "not_now": "這段時間沒有適合的景點",
         "by": "🕘 最晚 <b>{last}</b> 起登，",
@@ -100,12 +101,21 @@ SAYS = {
         "last": "末班車 {} 從起點站發車",
         "length": "{km} 公里 · 爬升 {up} 公尺 · 約 {time}，含休息",
         "alert": "⚠️ 氣象署：{}",
-        "trail": '📋 步道是否開放沒有查，出發前請看<a href="{}">大地處的公告</a>',
+        "trail": "📋 步道是否開放沒有查，出發前請看{}",
+        "city": "大地處的公告",
         "unnamed": "（最近幾則沒提到這裡）。",
         "unread": "（我現在讀不到）。",
         "named": "。{day} 有一則提到這裡：{title}",
-        "park": '有一段在陽明山國家公園，也請看<a href="{}">園方的公告</a>',
+        "in_park": "有一段在陽明山國家公園，也請看{}",
+        "park": "園方的公告",
         "unnamed_park": "（近半年的沒提到這些步道）。",
+        "in_new_taipei": "有一段在新北市，也請看{}",
+        "closures": "新北市的步道封閉資訊",
+        "unread_list": "（我現在讀不到）。",
+        "unlisted": "（上面沒有這裡）。",
+        "listed": "。上面寫著：{text}",
+        "listed_until": "。上面寫著：{text}",
+        "listed_beside": "。封閉的路段不在這條路上，上面寫著：{text}",
         "trip": "抽半日遊",
         "first_trip": "🧭 抽半日遊",
         "again_trip": "🎲 再抽半日遊",
@@ -155,8 +165,8 @@ SAYS = {
         "first": "🎲 Draw a station",
         "help": "🎲 Greater Taipei has {of} metro and light rail stations, and {worth} are worth a trip. I draw one, "
         "with places within 15 minutes on foot. 🌙 is a night market.\n"
-        "⛰️ {used} of Taipei's {trails} trails make {hikes} hikes that you reach by metro or bus. I draw one, keep it "
-        "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
+        "⛰️ There are {hikes} hikes in Taipei and New Taipei that you reach by metro or bus. I draw one, keep it out "
+        "of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
         "🧭 Half a day out is one or two places at a station and something to eat, without a timetable: I only say "
         "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n"
         "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
@@ -192,6 +202,7 @@ SAYS = {
         "not_warning": "there's a weather warning",
         "not_closed": "the trail is still closed",
         "not_noticed": "its trail has a new notice",
+        "not_unread": "I can't read the forecast there right now",
         "not_weather": "the weather won't do on any of these three days",
         "not_now": "nothing there suits that time",
         "by": "🕘 Start walking by <b>{last}</b>, to be down ",
@@ -211,13 +222,21 @@ SAYS = {
         "last": "the last one leaves its terminal at {}",
         "length": "{km} km · {up} m up · about {time} with breaks",
         "alert": "⚠️ Weather office: {}",
-        "trail": "📋 Nobody checked whether the trail is open: before you go, look at "
-        '<a href="{}">the city\'s notices</a>',
+        "trail": "📋 Nobody checked whether the trail is open: before you go, look at {}",
+        "city": "Taipei's notices",
         "unnamed": " (the latest few don't mention it).",
         "unread": " (I can't read them right now).",
         "named": ". One of {day} mentions it: {title}",
-        "park": 'Part of it is in Yangmingshan National Park: look at <a href="{}">the park\'s notices</a> too',
+        "in_park": "Part of it is in Yangmingshan National Park: look at {} too",
+        "park": "the park's notices",
         "unnamed_park": " (those of the last six months don't mention these trails).",
+        "in_new_taipei": "Part of it is in New Taipei: look at {} too",
+        "closures": "New Taipei's list of closed trails",
+        "unread_list": " (I can't read it right now).",
+        "unlisted": " (this one isn't on it).",
+        "listed": ". It says: {text}",
+        "listed_until": ". Its entry, closed until {day}, says: {text}",
+        "listed_beside": ". The closed part isn't on this hike. It says: {text}",
         "trip": "Draw half a day out",
         "first_trip": "🧭 Draw half a day out",
         "again_trip": "🎲 Another half day",
@@ -238,11 +257,14 @@ SAYS = {
 }
 ALERTS = {"陸上強風特報": "strong wind advisory", "濃霧特報": "dense fog advisory"}  # the others rule a hike out
 WEATHER_OFFICE = "https://opendata.cwa.gov.tw"
-FORECAST = "https://www.cwa.gov.tw/V8/{}/W/County/County.html?CID=63"  # Taipei's; C is the Chinese page, E the English
+FORECAST = "https://www.cwa.gov.tw/V8/{}/W/County/County.html?CID={}"  # C is the Chinese page, E the English
+COUNTIES = {TAIPEI_CITY: 63, NEW_TAIPEI: 65}  # their numbers there
 CITY = "https://www.geo.gov.taipei/"
 CITY_NOTICES = f"{CITY}News.aspx?n=AFC545DE0EBF76A8&sms=78D644F2755ACCAA"
 PARK_SITE = "https://www.ymsnp.gov.tw/ch"
+NEW_TAIPEI_SITE = "https://newtaipei.travel"
 UNDER_A_PICTURE = 1024
+LONG = 90  # characters of a line in New Taipei's list
 
 
 def language(code: str | None) -> str:
@@ -357,12 +379,16 @@ def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[st
         says["between" if window.waits else "by"].format(first=f"{window.first:%H:%M}", last=f"{window.last:%H:%M}")
         + says[f"before_{window.before}"].format(sunset=f"{window.sunset:%H:%M}", down=f"{window.down:%H:%M}"),
         says["rain"].format(chances)
-        + (says["look_again"].format(FORECAST.format("C" if chinese else "E")) if outing.skipped else ""),
+        + (
+            says["look_again"].format(FORECAST.format("C" if chinese else "E", COUNTIES[hike.cities[0]]))
+            if outing.skipped
+            else ""
+        ),
     ]
     if outing.wet:
         when.append(says["wet"])
-    for alert in outing.alerts:
-        words = alert.name if chinese else f"{ALERTS.get(alert.name, '')} {alert.name}".strip()
+    for name in dict.fromkeys(alert.name for alert in outing.alerts):  # both cities can have it
+        words = name if chinese else f"{ALERTS.get(name, '')} {name}".strip()
         when.append(says["alert"].format(_safe(words)))
 
     names = [_link(_pin(stop.at), _named(stop, language)) for stop in hike.via if stop.name]
@@ -376,6 +402,14 @@ def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[st
     if hike.note:
         how.append(f"⚠️ {_safe(hike.note if chinese else hike.note_english)}")
 
+    title = f"⛰️ <b>{_named(hike, language)}</b>"
+    return [[title, _safe(hike.why if chinese else hike.why_english)], when, how, _open(outing, language)]
+
+
+def _open(outing: Outing, language: str) -> list[str]:
+    """Where to see whether the trails are open, and what it says there now: a line for each that has a part of it."""
+    says, chinese = SAYS[language], language == CHINESE
+
     def told(notices: Sequence[Notice] | None, site: str, page: str, unnamed: str) -> str:
         if not notices:
             return says["unread" if notices is None else unnamed]
@@ -384,12 +418,25 @@ def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[st
         posted = f"{newest.date.month}/{newest.date.day}" if chinese else f"{newest.date.day} {newest.date:%b}"
         return says["named"].format(day=posted, title=_link(link, _safe(newest.title)))
 
-    open_ = [says["trail"].format(_safe(CITY_NOTICES)) + told(outing.notices, CITY, CITY_NOTICES, "unnamed")]
-    if hike.park:
-        open_.append(says["park"].format(PARK_NOTICES) + told(outing.park, PARK_NOTICES, PARK_NOTICES, "unnamed_park"))
-
-    title = f"⛰️ <b>{_named(hike, language)}</b>"
-    return [[title, _safe(hike.why if chinese else hike.why_english)], when, how, open_]
+    lines = []
+    if TAIPEI_CITY in outing.hike.cities:
+        lines.append(says["trail"].format(_link(CITY_NOTICES, says["city"])))
+        lines[-1] += told(outing.notices, CITY, CITY_NOTICES, "unnamed")
+    if outing.hike.park:
+        lines.append(says["in_park"].format(_link(PARK_NOTICES, says["park"])))
+        lines[-1] += told(outing.park, PARK_NOTICES, PARK_NOTICES, "unnamed_park")
+    if NEW_TAIPEI in outing.hike.cities:
+        lines.append(says["in_new_taipei" if lines else "trail"].format(_link(CLOSURES, says["closures"])))
+        if not outing.closures:
+            lines[-1] += says["unread_list" if outing.closures is None else "unlisted"]
+        else:
+            day = outing.window.day
+            line = next((line for line in outing.closures if line.on(day)), outing.closures[0])
+            what = "listed_beside" if line.on(day) else "listed_until" if line.until else "listed"
+            until = f"{line.until.day} {line.until:%B}" if line.until else ""
+            text = line.text if len(line.text) <= LONG else f"{line.text[: LONG - 1]}…"
+            lines[-1] += says[what].format(text=_safe(text), day=until)
+    return lines
 
 
 def _message(*parts: Sequence[str]) -> str:
@@ -419,8 +466,6 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
     help = says["help"].format(
         of=len(places.stations),
         worth=len(places.worth),
-        trails=hikes.of,
-        used=len({trail for hike in hikes.hikes.values() for trail in hike.trails}),
         hikes=len(hikes.hikes),
         remembered=REMEMBERED,
         hikes_remembered=HIKES_REMEMBERED,
@@ -434,6 +479,7 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
     credits += [
         _link(WEATHER_OFFICE, "中央氣象署" if chinese else "Central Weather Administration"),
         _link(PARK_SITE, "陽明山國家公園管理處" if chinese else "Yangmingshan National Park Headquarters"),
+        _link(NEW_TAIPEI_SITE, "新北市政府觀光旅遊局" if chinese else "New Taipei's Tourism and Travel Department"),
         "OSRM",
         "Google Maps",
     ]
@@ -547,7 +593,7 @@ def way_there(hike: Hike) -> str:
 
 def route(hike: Hike) -> str:
     """The walk, drawn on OpenStreetMap by BRouter. Its "shortest" follows the trails as places/hikes.py measured them,
-    while Google's walk leaves them on ten of the hikes: it doesn't know those paths."""
+    while Google's walk left them on ten of the first 26 hikes: it doesn't know those paths."""
     points = [hike.start.at, *(stop.at for stop in hike.via), hike.end.at]
     south, north = min(lat for lat, _ in points), max(lat for lat, _ in points)
     west, east = min(lon for _, lon in points), max(lon for _, lon in points)

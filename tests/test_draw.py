@@ -1,3 +1,4 @@
+import random
 from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import replace
@@ -7,8 +8,9 @@ import pytest
 
 from adventopia import draw
 from adventopia.draw import CLOSED, Outing
+from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY
 from adventopia.hikes import load as load_hikes
-from adventopia.outside import News, Notice
+from adventopia.outside import Closure, News, Notice
 from adventopia.places import Place, load
 from adventopia.when import DARK, RAIN, STORM, WARNING, Alert
 from tests.weather import MONDAY, forecast
@@ -17,6 +19,7 @@ STATIONS = {station.key: station for station in load().worth}
 HIKES = load_hikes().hikes
 OPEN = {hike.id for hike in HIKES.values() if not hike.closed}
 ROCKY = {hike.id for hike in HIKES.values() if hike.note}
+OVER_THERE = {hike.id for hike in HIKES.values() if NEW_TAIPEI in hike.cities}  # one of them also in Taipei
 
 
 def test_a_draw_is_never_one_of_the_recent_stations() -> None:
@@ -75,18 +78,23 @@ def news(
     *alerts: Alert,
     notices: tuple[Notice, ...] = (),
     park: tuple[Notice, ...] = (),
+    closures: tuple[Closure, ...] = (),
 ) -> News:
-    return News(forecast(rain, storm), alerts, notices, park)
+    return News(forecast(rain, storm), alerts, notices, park, closures)
 
 
 def notice(text: str, days_ago: float) -> Notice:
     return Notice("公告", text, "https://www.geo.gov.taipei/", MONDAY - timedelta(days=days_ago))
 
 
-def outings(news: News, recent: Collection[str] = (), now: datetime = MONDAY, times: int = 300) -> dict[str, Outing]:
-    """What may come up, by the hike's id."""
-    drawn = [draw.hike(HIKES.values(), list(recent), now, news) for _ in range(times)]
-    return {outing.hike.id: outing for outing in drawn if outing}
+def outings(news: News, recent: Collection[str] = (), now: datetime = MONDAY) -> dict[str, Outing]:
+    """All that may come up, by the hike's id: one after the other of those that chance has to choose from."""
+    found: dict[str, Outing] = {}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(random, "choice", lambda those: those[min(len(found), len(those) - 1)])
+        while (outing := draw.hike(HIKES.values(), list(recent), now, news)) and outing.hike.id not in found:
+            found[outing.hike.id] = outing
+    return found
 
 
 def test_on_a_fine_morning_any_open_hike_comes_up_for_today() -> None:
@@ -122,17 +130,21 @@ def test_when_it_rains_for_three_days_only_the_easy_hikes_come_up() -> None:
 
 
 def test_no_hike_in_storms_or_when_nobody_knows() -> None:
-    typhoon = Alert("陸上颱風警報", MONDAY - timedelta(hours=9), MONDAY + timedelta(days=3))
-    assert outings(news((), (), typhoon)) == outings(news(storm=range(0, 96, 3))) == {}
+    typhoon = Alert("陸上颱風警報", MONDAY - timedelta(hours=9), MONDAY + timedelta(days=3), TAIPEI_CITY)
+    assert outings(news((), (), typhoon, replace(typhoon, city=NEW_TAIPEI))) == {}
+    assert outings(news((), (), typhoon)).keys() == OVER_THERE - {"daxiangshan"}
+    assert outings(news(storm=range(0, 96, 3))) == {}
     known = news()
     assert outings(replace(known, forecast=None)) == outings(replace(known, alerts=None)) == {}
 
 
 def test_a_warning_that_does_not_rule_it_out_is_told() -> None:
-    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1))
-    later = Alert("濃霧特報", MONDAY + timedelta(days=2), MONDAY + timedelta(days=3))
+    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1), TAIPEI_CITY)
+    later = Alert("濃霧特報", MONDAY + timedelta(days=2), MONDAY + timedelta(days=3), TAIPEI_CITY)
     found = outings(news((), (), wind, later))
-    assert found.keys() == OPEN - ROCKY and {outing.alerts for outing in found.values()} == {(wind,)}
+    assert found.keys() == OPEN - ROCKY
+    for id, outing in found.items():  # it blows only in Taipei
+        assert outing.alerts == ((wind,) if TAIPEI_CITY in HIKES[id].cities else ()), id
     found = outings(news((), (), wind), OPEN - ROCKY)
     assert found.keys() == ROCKY  # none of them today or tomorrow
     assert {outing.skipped for outing in found.values()} == {(WARNING, WARNING)}
@@ -154,6 +166,48 @@ def test_the_parks_notices_close_only_the_hikes_in_the_park() -> None:
     unread = outings(replace(news(notices=(new,)), park=None))  # the city's still count, and all others come up
     assert unread.keys() == OPEN - {"hengling", "zhongzhengshan", "guizikeng"}
     assert unread["pingding"].park is None and unread["pingding"].notices == ()
+
+
+def closure(text: str, district: str = "新店區", until: int | None = None) -> Closure:
+    """Until so many days from Monday."""
+    return Closure(NEW_TAIPEI + district, text, None if until is None else MONDAY.date() + timedelta(days=until))
+
+
+def test_new_taipeis_list_closes_the_hikes_that_it_names() -> None:
+    lines = (
+        closure("獅頭山步道封閉中"),
+        closure("鳶山步道封閉", "三峽區", 2),
+        closure("青龍嶺步道封閉", "樹林區", 0),
+        closure("孫龍步道封閉", "鶯歌區", -1),
+        closure("獅頭山公園的南勢角山與象山封閉", "金山區"),  # the same names in another district
+    )
+    found = outings(news(closures=lines))
+    assert found.keys() == OPEN - {"shitoushan", "daxiangshan", "yuanshan", "qinglongling"}
+    assert found["yinggeshi"].closures == (lines[3],) and found["yinggeshi"].skipped == ()
+    assert found["hongludi"].closures == () == found["hushan"].closures
+    late = outings(news(closures=lines, storm=[6]))  # nothing for today, so it's a day later for all
+    assert late.keys() == found.keys() | {"qinglongling"} and late["qinglongling"].skipped == (CLOSED,)
+    unread = outings(replace(news(), closures=None))
+    assert unread.keys() == OPEN and unread["hongludi"].closures is None
+
+
+def test_a_closure_that_leaves_the_hikes_own_part_open() -> None:
+    """The city's line on 2026-12-27. The hike takes the green line, and the map leaves the blue one out."""
+    line = closure("和美山步道因跨橋棧道損壞，部分路段將暫時封閉（藍線從迎賓平台至詩歌廣場，綠線不受影響）。")
+    hill = HIKES["hemeishan"]
+    outing = draw.hike([hill], [], MONDAY, news(closures=(line,)))
+    assert outing is not None and outing.closures == (line,)
+    for text in ("和美山步道因跨橋棧道損壞，全線封閉。", "碧潭吊橋封閉整修"):
+        assert draw.hike([hill], [], MONDAY, news(closures=(line, closure(text)))) is None, text
+
+
+def test_without_the_forecast_for_a_city_only_the_others_hikes_come_up() -> None:
+    known = {district: slots for district, slots in forecast().items() if not district.startswith(NEW_TAIPEI)}
+    found = outings(replace(news(), forecast=known))
+    assert found.keys() == OPEN - OVER_THERE
+    known = {district: slots for district, slots in forecast().items() if district.startswith(NEW_TAIPEI)}
+    found = outings(replace(news(), forecast=known))
+    assert found.keys() == OVER_THERE - {"daxiangshan"}  # which goes on to Taipei
 
 
 @pytest.mark.parametrize(
@@ -186,7 +240,7 @@ def test_the_first_of_some_hikes_in_their_order() -> None:
     assert first(news(rain=range(0, 96, 3))) == ("hushan", True)  # rocks are no place for the rain
     assert first(news(storm=range(0, 96, 3))) is None is first(replace(news(), forecast=None))
     # A dry one comes before a nearer one in the rain.
-    wet = {**dict.fromkeys(("信義區", "內湖區"), forecast(rain=range(0, 96, 3))["信義區"])}
+    wet = dict.fromkeys(("臺北市信義區", "臺北市內湖區"), forecast(rain=range(0, 96, 3))["臺北市信義區"])
     assert first(replace(news(), forecast={**forecast(), **wet})) == ("maokong", False)
 
 
@@ -198,6 +252,14 @@ def test_what_is_against_a_hike() -> None:
     assert draw.why_not(hill, MONDAY, news(notices=(notice("虎山步道封閉", 13),))) == draw.NOTICED
     assert draw.why_not(hill, MONDAY, news(notices=(notice("虎山步道封閉", 15),))) == draw.WEATHER
     assert draw.why_not(HIKES["hengling"], MONDAY, news(park=(notice("橫嶺古道封閉", 1),))) == draw.NOTICED
+    there = HIKES["daxiangshan"]
+    for until, why in ((None, CLOSED), (2, CLOSED), (1, draw.WEATHER)):
+        assert draw.why_not(there, MONDAY, news(closures=(closure("大香山步道封閉", until=until),))) == why
+    for city in (TAIPEI_CITY, NEW_TAIPEI):
+        half = {district: slots for district, slots in forecast().items() if district.startswith(city)}
+        assert draw.why_not(there, MONDAY, replace(news(), forecast=half)) == draw.UNREAD
+        shut = replace(news(closures=(closure("大香山步道封閉"),)), forecast=half)
+        assert draw.why_not(there, MONDAY, shut) == CLOSED
 
 
 def test_a_long_closure_ends() -> None:

@@ -1,33 +1,38 @@
-"""Writes src/adventopia/hikes.json: hikes on Taipei's hills, each from a metro station or bus stop to another.
+"""Writes src/adventopia/hikes.json: hikes in Taipei and New Taipei, each from a metro station or bus stop to another.
 
     uv run --no-sync python -m places.hikes [--fresh] [--unattended]
 
-The city has 154 trails (data.gov.tw 145689), and most are too short to go out for. So each row of places/hikes.csv
-joins a few of them into a hike. It says what only a person can say:
+Most of the cities' trails are too short to go out for. So each row of places/hikes.csv joins a few of them into a hike.
+It says what only a person can say:
 - why it's worth it, and in the note what to know beforehand;
-- trails: the city's numbers for them;
+- trails: the cities' numbers for them. Taipei's have up to three digits (data.gov.tw 145689). New Taipei's have six,
+  the last ones of the trail's id in the tourism database (data.gov.tw 7777);
+- districts: those it goes through besides its trails' own;
 - start and end: a metro station, or a ride such as "北投 > 小7 > 中正山登山口|Zhongzhengshan Trailhead", which at the
   end goes the other way. Lines that serve the same stop have a space between them;
 - via: the points in between, "name|English latitude longitude", with semicolons. One without a name isn't shown: it
   only keeps the route on the trail;
 - closed: the last day of a long closure, during which it isn't drawn;
-- notices: the words by which the city's notices would name it;
+- notices: the words by which Taipei's notices would name it;
 - park: if it enters Yangmingshan National Park, the words by which the park's own notices would name it. They look
-  through all of the park's text, where 竹子湖 is also a museum and an address, and 半嶺 a bus stop.
+  through all of the park's text, where 竹子湖 is also a museum and an address, and 半嶺 a bus stop;
+- closures: the words by which New Taipei's list of closed trails would name it, in the hike's districts;
+- still_open: the words by which such a line says that the hike's own part is open all the same.
 
 The rest is measured: the way and its length by OSRM, on the map of places/build.py; the climb on the Interior
 Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minutes' rest an hour; and how often the
-buses come, and when the last one home sets off, by the city's timetable.
+buses come, and when the last one home sets off, by Taipei's timetable.
 
-It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, or if the way is
-closed or hard to find. The same goes for a rope or a climb on a hike without a note. With --unattended, as
-.github/workflows/data.yml runs it every month, it leaves that hike out instead, and says why in hikes.json. The hike
-comes back by itself once nothing is wrong with it.
+It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, if the tourism
+database marks a trail as closed, or if the map calls a part of the way closed or hard to find. The same goes for a rope
+or a climb on a hike without a note. With --unattended, as .github/workflows/data.yml runs it every month, it leaves
+that hike out instead, and says why in hikes.json. The hike comes back by itself once nothing is wrong with it.
 
 places/maps.py then draws a picture of each hike that changed.
 
 It needs Docker. What it downloads stays in .cache; --fresh gets it all again. The terrain model is in the repo, since
-its site refuses GitHub's computers."""
+its site refuses GitHub's computers: all of Taipei's, and New Taipei's sheets around the hikes. A new hike outside them
+needs more."""
 
 import csv
 import gzip
@@ -49,7 +54,22 @@ import osmium
 from osmium.filter import KeyFilter
 
 from places import maps
-from places.build import CACHE, MAP, ROOT, Point, Station, ask, download, mapped, metres, planner, write
+from places.build import (
+    CACHE,
+    MAP,
+    ROOT,
+    TOURISM,
+    Point,
+    Sight,
+    Station,
+    ask,
+    download,
+    mapped,
+    metres,
+    official,
+    planner,
+    write,
+)
 
 TABLE = ROOT / "places" / "hikes.csv"
 OUTPUT = ROOT / "src" / "adventopia" / "hikes.json"
@@ -58,13 +78,22 @@ TRAILS = (
     "https://data.taipei/api/dataset/b5726297-d172-4ba7-b5c4-31de38e184e1/resource/"
     "0d1d7db3-efc1-40d1-ad24-5a1a1f88e06b/download"
 )
-# The edition of 2026, "分幅_臺北市20MDEM(2026).zip" at data.gov.tw/dataset/178729, as it was on this day.
-TERRAIN, TERRAIN_FROM = ROOT / "places" / "terrain.zip", "2026-12-25"
+NEW_TAIPEI = re.compile(r"382000000A_(\d{6})")  # the city's own entries in the tourism database
+# The edition of 2026 at data.gov.tw/dataset/178729, as it was on this day: "分幅_臺北市20MDEM(2026).zip" as it came,
+# and some of the sheets in "分幅_新北市20MDEM(2026).zip".
+TERRAIN = (ROOT / "places" / "terrain.zip", ROOT / "places" / "terrain-newtaipei.zip")
+TERRAIN_FROM = "2026-12-27"
 BUSES = "https://tcgbusfs.blob.core.windows.net/blobbus/{}.gz"
 
 OFF = 40  # metres a point may be from the nearest path
 NEAR = 300  # metres from a metro station to a bus stop that counts as its own
 DAY = ("0700", "1900")  # when the buses are counted, and until when they must run
+
+
+@dataclass
+class Trail:
+    district: str  # with its city: 臺北市北投區
+    closed: bool = False  # says the tourism database. Taipei's own list doesn't say
 
 
 @dataclass
@@ -82,11 +111,23 @@ class End:
     last: str  # when the last one home leaves its first stop, as places.hikes has it; empty at the start
 
 
+# ---- The trails ----
+
+
+def trails(taipei: str, sights: Iterable[Sight]) -> dict[int, Trail]:
+    """Both cities', by number: Taipei's from its own list, New Taipei's from the tourism database's sights."""
+    found = {int(row["序號"]): Trail("臺北市" + row["行政區"]) for row in csv.DictReader(io.StringIO(taipei))}
+    for sight in sights:
+        if number := NEW_TAIPEI.fullmatch(sight.id):
+            found[int(number[1])] = Trail(sight.town, sight.closed)
+    return found
+
+
 # ---- The buses ----
 
 
 class Buses:
-    """The city's lines. Most have variants, each with its own timetable, and some of those leave out a stop."""
+    """Taipei's lines. Most have variants, each with its own timetable, and some of those leave out a stop."""
 
     def __init__(self, fresh: bool) -> None:
         def rows(name: str) -> list[dict[str, Any]]:
@@ -176,23 +217,23 @@ def _minutes(clock: str) -> int:
 class Terrain:
     """Heights above the sea: the model has one for every 20 metres."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, paths: Iterable[Path]) -> None:
         self._heights: dict[tuple[int, int], float] = {}
-        with zipfile.ZipFile(path) as archive:
-            for name in archive.namelist():
-                if name.endswith(".grd"):
-                    for line in archive.read(name).splitlines():
-                        if len(numbers := line.split()) == 3:
-                            east, north, height = map(float, numbers)
-                            self._heights[int(east), int(north)] = height
+        for path in paths:
+            with zipfile.ZipFile(path) as archive:
+                for name in archive.namelist():
+                    if name.endswith(".grd"):
+                        for line in archive.read(name).splitlines():
+                            if len(numbers := line.split()) == 3:
+                                east, north, height = map(float, numbers)
+                                if height > -100:  # less is the sea, or beyond the city's border
+                                    self._heights.setdefault((int(east), int(north)), height)
 
     def height(self, at: Point) -> float:
         """Between the four around it."""
         east, north = (axis / 20 for axis in _grid(at))
         x, y = math.floor(east), math.floor(north)
         a, b, c, d = (self._heights[(x + i) * 20, (y + j) * 20] for i, j in ((0, 0), (1, 0), (0, 1), (1, 1)))
-        if min(a, b, c, d) < -100:
-            raise KeyError(at)  # the sea, or a gap
         x_part, y_part = east - x, north - y
         return (a * (1 - x_part) + b * x_part) * (1 - y_part) + (c * (1 - x_part) + d * x_part) * y_part
 
@@ -334,7 +375,7 @@ def end(text: str, start: bool, near: Point, stations: dict[str, Station], buses
 class Sources:
     """Everything that a hike is measured with."""
 
-    trails: dict[int, dict[str, str]]  # the city's, by number
+    trails: dict[int, Trail]  # by number
     stations: dict[str, Station]
     buses: Buses
     terrain: Terrain
@@ -346,7 +387,9 @@ def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Poin
     """The hike in a row of the table, and its line on the map. Stops with what is wrong with it, if anything is."""
     numbers = [int(number) for number in row["trails"].split()]
     if missing := set(numbers) - of.trails.keys():
-        raise SystemExit(f"the city has no trail {', '.join(map(str, sorted(missing)))}")
+        raise SystemExit(f"neither city has a trail {', '.join(map(str, sorted(missing)))}")
+    if closed := [number for number in numbers if of.trails[number].closed]:
+        raise SystemExit(f"the tourism database marks {', '.join(map(str, closed))} as closed")
     via = points(row["via"])
     start = end(row["start"], True, via[0][2:], of.stations, of.buses)
     finish = end(row["end"], False, via[-1][2:], of.stations, of.buses)
@@ -354,17 +397,21 @@ def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Poin
     against = {of.dangers[step] for step in route.steps if step in of.dangers}
     if against - {ROPE} or (against and not row["note"]):
         raise SystemExit(f"the map calls a part of it {', '.join(sorted(against))}")
-    up, down = of.terrain.climb(route.line)
+    try:
+        up, down = of.terrain.climb(route.line)
+    except KeyError:
+        raise SystemExit("a part of it is outside the terrain model") from None
     minutes = time(route.length, up, down)
     rides = [f"{'/'.join(zh for zh, _ in e.lines)} every {e.every} min" for e in (start, finish) if e.lines]
     print(
         f"{row['name']}: {route.length / 1000:.1f} km, up {up:.0f} m, down {down:.0f} m, {minutes} min"
         f"{'; ' if rides else ''}{', '.join(rides)}{'; it has ' + ROPE if against else ''}"
     )
+    districts = [*(of.trails[number].district for number in numbers), *row["districts"].split()]
     hike = {
         **{key: row[key] for key in ("id", "name", "english", "why", "why_english")},
         "trails": numbers,
-        "districts": list(dict.fromkeys(of.trails[number]["行政區"] for number in numbers)),
+        "districts": list(dict.fromkeys(districts)),
         "start": asdict(start),
         "via": via,
         "end": asdict(finish),
@@ -375,6 +422,8 @@ def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Poin
         **{key: row[key] for key in ("closed", "note", "note_english")},
         "notices": row["notices"].split(),
         "park": row["park"].split(),
+        "closures": row["closures"].split(),
+        "still_open": row["still_open"].split(),
     }
     return hike, route.line
 
@@ -384,8 +433,8 @@ def main() -> None:
     fresh, unattended = "--fresh" in sys.argv[1:], "--unattended" in sys.argv[1:]
     with TABLE.open(encoding="utf-8-sig", newline="") as file:  # -sig: Excel opens it as it should
         rows = list(csv.DictReader(file))
-    listed = csv.DictReader(io.StringIO(download(TRAILS, "trails.csv", fresh).read_text(encoding="cp950")))
-    trails = {int(trail["序號"]): trail for trail in listed}
+    listed = download(TRAILS, "trails.csv", fresh).read_text(encoding="cp950")
+    tourism_made, sights = official(download(TOURISM, "tourism.zip", fresh))
     buses = Buses(fresh)
     map_path = download(MAP, "taiwan.osm.pbf", fresh)
     map_made, metro, _ = mapped(map_path, ())
@@ -394,7 +443,7 @@ def main() -> None:
     found: list[tuple[dict[str, Any], list[Point]]] = []
     left_out: list[tuple[str, str]] = []  # the hike's id, and why
     with planner(fresh) as url:
-        of = Sources(trails, stations, buses, Terrain(TERRAIN), dangers(map_path), url)
+        of = Sources(trails(listed, sights), stations, buses, Terrain(TERRAIN), dangers(map_path), url)
         for row in rows:
             try:
                 found.append(measure(row, of))
@@ -411,17 +460,15 @@ def main() -> None:
         {
             "made": f"{date.today()}",
             "licence": "ODbL-1.0",
-            "sources": sources(map_made[:10], (CACHE / "trails.csv").stat().st_mtime),
-            "of": len(trails),
+            "sources": sources(map_made[:10], tourism_made[:10], (CACHE / "trails.csv").stat().st_mtime),
             "hikes": hikes,
             "left_out": left_out,
         },
     )
-    used = {number for hike in hikes for number in hike["trails"]}
-    print(f"{OUTPUT.relative_to(ROOT)}: {len(hikes)} hikes, with {len(used)} of the city's {len(trails)} trails")
+    print(f"{OUTPUT.relative_to(ROOT)}: {len(hikes)} hikes")
 
 
-def sources(map_made: str, downloaded: float) -> list[dict[str, str]]:
+def sources(map_made: str, tourism_made: str, downloaded: float) -> list[dict[str, str]]:
     licence = "政府資料開放授權條款-第1版"
     then = f"{date.fromtimestamp(downloaded)}"
     return [
@@ -431,6 +478,13 @@ def sources(map_made: str, downloaded: float) -> list[dict[str, str]]:
             "url": "https://data.gov.tw/dataset/145689",
             "licence": licence,
             "date": then,
+        },
+        {
+            "name": "交通部觀光署 觀光資訊資料庫",
+            "english": "Tourism Administration, Taiwan",
+            "url": "https://data.gov.tw/dataset/7777",
+            "licence": licence,
+            "date": tourism_made,
         },
         {
             "name": "臺北市公共運輸處",

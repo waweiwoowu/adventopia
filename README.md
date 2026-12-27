@@ -24,7 +24,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 [ 🎲 再抽一站 ]  [ 🚇 選一站 ]
 ```
 
-`/hike` gives a hike on Taipei's hills, with a map of the way, when to go and how to get there:
+`/hike` gives a hike in Taipei or New Taipei, with a map of the way, when to go and how to get there:
 
 ![A map of the hike over Battleship Rock: the way in red, with its stops in order, on paths and contour lines](src/adventopia/maps/junjianyan.jpg)
 
@@ -71,19 +71,19 @@ and its 🧭 and ⛰️ give half a day and a hike there. If the station has non
 there. This is ⛰️ 最近的山 at 頂溪:
 
 ```
-⛰️ 仙跡岩
-大石上的凹痕，傳說是呂洞賓的腳印。
+⛰️ 烘爐地–南勢角山
+先上小百岳南勢角山，再到求財出名的土地公廟烘爐地，視野開闊。
 
 📅 今天 12/27（日）
-🕘 最晚 15:10 起登，天黑前下山（日落 17:12）
+🕘 最晚 13:30 起登，天黑前下山（日落 17:12）
 🌧 降雨機率 12–15 20% · 15–18 10%
 
-去：🟠 頂溪 O04 → 🟢 景美 G05（5 站，轉乘 1 次）
-走：景興路登山口 → 仙跡岩
-回：🟤 萬芳醫院 BR04
-3.5 公里 · 爬升 140 公尺 · 約 1 小時 30 分，含休息
+去：🟠 頂溪 O04 → 🟠 南勢角 O01（3 站）
+走：光明頂 → 南勢角山 → 烘爐地南山福德宮
+回：🟠 南勢角 O01
+7.4 公里 · 爬升 340 公尺 · 約 3 小時 10 分，含休息
 
-📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
+📋 步道是否開放沒有查，出發前請看新北市的步道封閉資訊（上面沒有這裡）。
 
 [ ⛰️ 再遠一點 ]  [ 🗺 看路線 ]
 [ 🚇 怎麼去 ]
@@ -95,13 +95,13 @@ and for a slip such as 丁溪 it offers similar names.
 
 - **Chance draws only stations worth a trip:** about 90 of the 155, each with two good places or a great one. With
   `/mrt` you can choose any of the 155.
-- **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
-  runs all day, every day.
+- **35 hikes,** 26 in Taipei and nine in New Taipei, made of 74 of the two cities' trails. Each begins and ends at a
+  metro station, or at a stop of a bus that runs all day, every day.
 - **A map in the message:** the way, its stops in order, the other paths, and a line for every 20 metres up. It's a
   picture, so your phone still has it on a hill without signal, once you have opened it.
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
   thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
-  can't read the forecast, it draws none.
+  can't read the forecast of one of the two cities, it draws none that goes there.
 - **Half a day, with places that are open:** each is open for at least an hour of the five from when you can be there,
   by Google Maps. Parks are for daylight, and a night market is the meal. After five in the afternoon it's for tomorrow.
   Without a key for Google it still draws, and says that nobody checked the hours.
@@ -109,7 +109,7 @@ and for a slip such as 丁溪 it offers similar names.
   something to eat where it ends.
 - **The last bus home:** for a hike that ends at a bus stop, it says when the last bus leaves its first stop, on the day
   of the week when that's earliest. It comes by the hike's stop later than that.
-- **A hike and half a day from every station:** 25 have a hike of their own, and 88 half a day. From the others it takes
+- **A hike and half a day from every station:** 32 have a hike of their own, and 88 half a day. From the others it takes
   the nearest, by the stops, the changes and the bus up the hill, and 再遠一點 gives the next nearest. The rules for
   weather and daylight are the same. If it leaves out a nearer one, it says which and why.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
@@ -117,9 +117,9 @@ and for a slip such as 丁溪 it offers similar names.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
   stations and hikes, and each person's language, and nothing else. Google gets only the names and points of the places,
   and the points where hikes end.
-- **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says so. It leaves out the
-  hikes that a notice of the city named in the last two weeks. Five hikes are partly in Yangmingshan National Park, and
-  for them the park's notices count too.
+- **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
+  so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
+  calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too.
 
 ## Run your own
 
@@ -141,8 +141,9 @@ Google wants a key with a billing account. A half day takes three or four questi
 which are free. That holds if nothing else uses the same billing account.
 
 Stations need nothing but Telegram, since the places are in the image. For a hike it also reads the weather office's
-forecast, and the notices of the city and the national park, which are public and need no key. It comes back by itself
-after a crash, and after a reboot once Docker runs. To update it, `git pull` and start it again as in step 2.
+forecasts, the notices of Taipei and the national park, and New Taipei's list of closed trails. They are public and
+need no key. It comes back by itself after a crash, and after a reboot once Docker runs. To update it, `git pull` and
+start it again as in step 2.
 
 To rehearse a change first, give a test bot's token to `.env.staging`, and start `docker-compose.staging.yml`. Its first
 lines have the commands.
@@ -155,11 +156,11 @@ uv run --no-sync python scripts/prove.py
 ```
 
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
-the city's and the park's notices, and Google, which writes and taps as people would. It checks 1,000 stations, 750 hikes
-in fine weather and storms, a typhoon, no forecast, no answer from the park or from Google, 500 half days, Google's free
-limit, every button of `/mrt`, each station by its names and numbers, the nearest hike and half day from each, buttons
-that are gone, three restarts, and that strangers get no answer, in about 45 seconds. The first run takes longer, since
-it downloads what the image is made of.
+the pages of both cities and the park, and Google, which writes and taps as people would. It checks 1,000 stations, 750
+hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from the park, New Taipei
+or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names and numbers, the
+nearest hike and half day from each, buttons that are gone, four restarts, and that strangers get no answer, in about 45
+seconds. The first run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
@@ -188,10 +189,10 @@ writes `src/adventopia/places.json`, and lists the sights that nobody has rated 
 [`places/build.py`](places/build.py) explains the columns.
 
 The second measures the hikes in `places/hikes.csv` on the same map: how far, how steep, how long, and how often the
-buses come. It writes `src/adventopia/hikes.json`, unless the map now calls a trail closed or hard to find, or a bus
-no longer makes the ride. With `--fresh` it downloads the trails and the buses again too. The top of
-[`places/hikes.py`](places/hikes.py) explains the columns. Last, [`places/maps.py`](places/maps.py) draws the pictures
-in `src/adventopia/maps/` of the hikes that changed.
+buses come. It writes `src/adventopia/hikes.json`, unless the map or the tourism database now calls a trail closed, the
+map calls it hard to find, or a bus no longer makes the ride. With `--fresh` it downloads the trails and the buses again
+too. The top of [`places/hikes.py`](places/hikes.py) explains the columns. Last, [`places/maps.py`](places/maps.py)
+draws the pictures in `src/adventopia/maps/` of the hikes that changed.
 
 ## Data and licences
 
@@ -207,13 +208,15 @@ under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/
 - **Stations, some of the sights, and the map for the walks and hikes:** ©
   [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License, from
   [Geofabrik](https://download.geofabrik.de/asia/taiwan.html)'s copy.
-- **Most of the sights:** 交通部觀光署 2026 [觀光資訊資料庫](https://data.gov.tw/dataset/7777).
-- **The city's trails:** 臺北市政府工務局大地工程處 2026 [臺北市列管登山步道](https://data.gov.tw/dataset/145689).
+- **Most of the sights, and New Taipei's trails:** 交通部觀光署 2026
+  [觀光資訊資料庫](https://data.gov.tw/dataset/7777).
+- **Taipei's trails:** 臺北市政府工務局大地工程處 2026 [臺北市列管登山步道](https://data.gov.tw/dataset/145689).
 - **The buses:** 臺北市公共運輸處 2026 [路線、站牌與班表](https://data.gov.tw/dataset/129028).
-- **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729). Its part for
-  Taipei is in `places/terrain.zip`, unchanged and under its own licence, the last one below.
+- **The climbs:** 內政部地政司 2026 [全臺灣20公尺網格數值地形模型DTM資料](https://data.gov.tw/dataset/178729). Taipei's
+  sheets are in `places/terrain.zip`, and those around New Taipei's hikes in `places/terrain-newtaipei.zip`, unchanged
+  and under their own licence, the last one below.
 
-While it runs, the bot also reads the forecast and the warnings of the 中央氣象署
+While it runs, the bot also reads the forecasts and the warnings of the 中央氣象署
 ([open data](https://opendata.cwa.gov.tw)), and the [notices](https://www.geo.gov.taipei/) of the 大地工程處. Of all these
 government sources: 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，
 得利用之。政府資料開放授權條款：https://data.gov.tw/license
@@ -223,11 +226,15 @@ of the 陽明山國家公園管理處. The park has no feed that works, so this 
 [open data statement](https://www.ymsnp.gov.tw/ch/sglarticle/government-open-data-statement) lets anyone use what is on
 its site, free and without asking, if they name the source.
 
+For the hikes in New Taipei, it also reads the [list of closed trails](https://newtaipei.travel/zh-tw/news/detail/1480)
+of the 新北市政府觀光旅遊局, whose [open data statement](https://newtaipei.travel/zh-tw/siteinformation/gwoia) lets anyone
+do the same, except with photos, videos and quoted articles.
+
 For half days it asks Google's
 [Places API](https://developers.google.com/maps/documentation/places/web-service) for opening hours and restaurants. That
 content is Google's: it goes into the message, with its name, and the bot keeps none of it.
 
 [OSRM](https://project-osrm.org) measured the walks and hikes, and the bot's links open them in
 [BRouter](https://brouter.de/brouter-web/). Which places are worth it, how the trails join into hikes, and the English
-names are this project's own choice. It's a hobby, with no tie to the metro companies, the city or the Tourism
+names are this project's own choice. It's a hobby, with no tie to the metro companies, the cities or the Tourism
 Administration.

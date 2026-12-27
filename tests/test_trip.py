@@ -32,7 +32,7 @@ from tests.weather import MONDAY, forecast  # 9:00 on 2 November 2026; the sun s
 
 ALL = {station.key: station for station in load().worth}
 HIKES = load_hikes().hikes
-FINE = News(forecast(), (), (), ())
+FINE = News(forecast(), (), (), (), ())
 LINK = "https://maps.google.com/?cid=1"
 
 
@@ -198,11 +198,14 @@ def test_the_first_station_that_has_something_for_that_time() -> None:
 
 
 def test_which_stations_have_a_half_day_at_some_hour() -> None:
-    day = MONDAY.replace(hour=0)
-    for station in load().stations.values():
-        hours = (trip([station], day + timedelta(hours=hour), None) for hour in range(24))
-        found = [asyncio.run(one) for one in hours]
-        assert has_one(station) == (station.worth and any(found)), station.name
+    hours = [MONDAY.replace(hour=hour) for hour in range(24)]
+    stations = load().stations.values()
+
+    async def trips() -> list[bool]:  # all in one loop: on Windows each takes two ports, which can run out
+        return [any([await trip([station], hour, None) for hour in hours]) for station in stations]
+
+    for station, found in zip(stations, asyncio.run(trips()), strict=True):
+        assert has_one(station) == (station.worth and found), station.name
     assert not has_one(Station("X", "X", ("R1",), ((place("1", NIGHT_MARKET, 3), 1),)))  # one idea, not two
 
 
@@ -236,7 +239,11 @@ def up(
 def test_a_hike_is_on_the_half_days_own_day_or_not_at_all(hour: int) -> None:
     now = clock(hour, 5)
     start = setting_off(now)
-    found = [up(now=now) for _ in range(50)]
+
+    async def draws() -> list[Climb | None]:
+        return [await climb(HIKES.values(), (), now, FINE, None) for _ in range(50)]
+
+    found = asyncio.run(draws())
     if 15 <= hour < 17:  # today, but it would get dark
         assert not any(found)
         return
@@ -253,10 +260,10 @@ def test_a_station_does_as_well_as_a_wet_hike_or_a_recent_one() -> None:
     assert up("hushan", recent=["hushan"]) is None
     assert up("nangangshan") is None  # nearly four hours
     for news in (
-        News(forecast(rain=range(0, 96, 3)), (), (), ()),
-        News(forecast(rain=range(24)), (), (), ()),  # tomorrow would do, but the half day is today
-        News(forecast(storm=[9]), (), (), ()),
-        News(None, (), (), ()),
+        News(forecast(rain=range(0, 96, 3)), (), (), (), ()),
+        News(forecast(rain=range(24)), (), (), (), ()),  # tomorrow would do, but the half day is today
+        News(forecast(storm=[9]), (), (), (), ()),
+        News(None, (), (), (), ()),
     ):
         assert up(news=news) is None
 
@@ -278,10 +285,10 @@ def test_the_meal_is_after_the_hike_and_before_the_last_bus_home() -> None:
 
 def test_once_the_rain_is_over_the_half_day_begins_later() -> None:
     noodles = Restaurant("麵", "麵店", "noodle shop", LINK, ((clock(17), clock(21)),))
-    found = up("xianjiyan", news=News(forecast(rain=[9]), (), (), ()), google=Fake(None, [noodles]))
+    found = up("xianjiyan", news=News(forecast(rain=[9]), (), (), (), ()), google=Fake(None, [noodles]))
     assert found is not None and found.outing.window.first == clock(12)
     assert found.meal is None  # it ends at 17:00
-    found = up("xianjiyan", news=News(forecast(rain=[9, 12]), (), (), ()), google=Fake(None, [noodles]))
+    found = up("xianjiyan", news=News(forecast(rain=[9, 12]), (), (), (), ()), google=Fake(None, [noodles]))
     assert found is not None and found.outing.window.first == clock(15) and found.meal is not None
 
 
