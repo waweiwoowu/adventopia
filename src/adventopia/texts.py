@@ -26,9 +26,12 @@ SAYS = {
         "others": "🔄 換別的景點",
         "food": "🍜 附近吃什麼",
         "choose": "🚇 選一站",
-        "lines": "🚇 選一條線：",
+        "lines": "🚇 選一條線，或回覆站名，例如 頂溪：",
         "stations": "{line}\n選一站。⛰️ 是有山可爬的站，其他站我會找最近的山。",
         "other_lines": "⬅️ 其他路線",
+        "which_station": "🚇 是哪一站？",
+        "similar_station": "🚇 沒有這一站。你是說：",
+        "no_station": "🚇 沒有這一站。可以打站名或編號，中文、英文都行，例如 頂溪、Dingxi、O04。",
         "trip_here": "🧭 半日遊",
         "nearest_trip": "🧭 最近的半日遊",
         "further_trip": "🧭 再遠一點",
@@ -49,7 +52,8 @@ SAYS = {
         "⛰️ 台北市 {trails} 條登山步道裡的 {used} 條，排成 {hikes} 條捷運或公車到得了的路線。我抽一條，"
         "看氣象署的預報避開大雨，也算好最晚幾點起登，天黑前下得了山。\n"
         "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n"
-        "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。\n\n"
+        "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
+        "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/lang switch to English\n\n"
         "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山，還有你選的語言。",
         "sources": "資料來源：",
@@ -127,9 +131,13 @@ SAYS = {
         "others": "🔄 Other places",
         "food": "🍜 Food nearby",
         "choose": "🚇 Choose a station",
-        "lines": "🚇 Choose a line:",
+        "lines": "🚇 Choose a line, or reply with a station's name, such as Dingxi:",
         "stations": "{line}\nChoose a station. ⛰️ has a hike of its own, and for the others I look for the nearest.",
         "other_lines": "⬅️ Other lines",
+        "which_station": "🚇 Which station?",
+        "similar_station": "🚇 There's no such station. Did you mean:",
+        "no_station": "🚇 There's no such station. Send its name in Chinese or English, or its number, such as 頂溪, "
+        "Dingxi or O04.",
         "trip_here": "🧭 Half a day here",
         "nearest_trip": "🧭 Nearest half day",
         "further_trip": "🧭 A bit farther",
@@ -151,7 +159,8 @@ SAYS = {
         "out of heavy rain by the weather office's forecast, and say when to start to be down before dark.\n"
         "🧭 Half a day out is one or two places at a station and something to eat, without a timetable: I only say "
         "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n"
-        "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest.\n\n"
+        "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
+        "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n\n"
         "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, and "
         "the language you chose.",

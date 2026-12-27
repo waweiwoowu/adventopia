@@ -42,6 +42,8 @@ A Telegram bot in Docker that draws a station:
 
 `/mrt` is for when you know the station: choose a line, then a station, all in one message.
 
+- **Or type it:** its name in Chinese or English, its number, or a part of the name. In a private chat that is all, and
+  in a group it comes after `/mrt` or as a reply to the bot. If it isn't clear which station it is, the bot asks.
 - **The same message as from `/draw`,** with two more buttons: 🧭 half a day and ⛰️ a hike.
 - **Every station has both:** 88 of the 155 have half a day of their own, and 25 a hike. The others give the nearest, and
   say how many stops and changes it is.

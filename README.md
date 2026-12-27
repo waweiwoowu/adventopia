@@ -89,6 +89,10 @@ there. This is ⛰️ 最近的山 at 頂溪:
 [ 🚇 怎麼去 ]
 ```
 
+Or type the station: `頂溪` by itself in a private chat, and in a group `/mrt 頂溪`, or `頂溪` as a reply to one of the
+bot's messages. Dingxi, O04 and a part of a name, such as 北車, work too. If that fits several stations, it asks which,
+and for a slip such as 丁溪 it offers similar names.
+
 - **Chance draws only stations worth a trip:** about 90 of the 155, each with two good places or a great one. With
   `/mrt` you can choose any of the 155.
 - **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
@@ -127,7 +131,8 @@ You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives y
 4. Put that id in `.env.production`, start the bot again as in step 2, and send `/draw`.
 
 In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
-only if that was the last bot to write there.
+only if that was the last bot to write there. Leave the bot's privacy mode on, as BotFather sets it: Telegram then gives
+it only the commands and the replies to it, and not what people say to each other.
 
 For the opening hours and restaurants of half days, give it a key for Google's Places API (New) as
 `GOOGLE_MAPS_API_KEY`. The [Maps Demo Key](https://developers.google.com/maps/demo-key) is free, needs no billing
@@ -152,9 +157,9 @@ uv run --no-sync python scripts/prove.py
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
 the city's and the park's notices, and Google, which writes and taps as people would. It checks 1,000 stations, 750 hikes
 in fine weather and storms, a typhoon, no forecast, no answer from the park or from Google, 500 half days, Google's free
-limit, every button of `/mrt`, the nearest hike and half day from each station, buttons that are gone, three restarts,
-and that strangers get no answer, in about 45 seconds. The first run takes longer, since it downloads what the image is
-made of.
+limit, every button of `/mrt`, each station by its names and numbers, the nearest hike and half day from each, buttons
+that are gone, three restarts, and that strangers get no answer, in about 45 seconds. The first run takes longer, since
+it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 

@@ -1,6 +1,6 @@
 """Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 500 half
-days, some with a hike, each of the 155 stations by choice, with the nearest hike and half day, buttons that are gone,
-strangers, restarts, and no data sources.
+days, some with a hike, each of the 155 stations by choice and by name, with the nearest hike and half day, buttons that
+are gone, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
@@ -46,6 +46,7 @@ NO_PICTURES = OTHER_GROUP  # it forbids them
 SLOW = 6  # seconds until the answer to the first picture: the bot's library waits 5 for any other
 STRANGER, STRANGE_GROUP = 6666, -7777
 TELEGRAMS = {ANNA: "zh-hant", BEN: "en", CARO: None, STRANGER: "zh-hant"}  # the language of each one's Telegram
+THE_BOT = {"id": 1, "is_bot": True, "first_name": "Proof", "username": "proof_bot"}
 
 
 # ---- Outside: the image, the network and the two containers ----
@@ -164,7 +165,7 @@ class Telegram:
             self.calls[method] += 1
             self.changed.notify_all()
             if method == "getMe":
-                return {"id": 1, "is_bot": True, "first_name": "Proof", "username": "proof_bot"}
+                return THE_BOT
             if method == "getUpdates":
                 while self.updates and self.updates[0]["update_id"] < int(given.get("offset", 0)):
                     self.updates.popleft()
@@ -226,9 +227,17 @@ class Telegram:
                 return {"message_id": number, "date": 1_798_000_000, "chat": chat_of(chat), **shown}
         raise AssertionError(f"the bot called {method}, which this stand-in doesn't know")
 
-    def write(self, chat: int, person: int, text: str) -> None:
-        entity = {"type": "bot_command", "offset": 0, "length": len(text.split()[0])}
-        said = {"message_id": 10**6, "date": 1_798_000_000, "text": text, "entities": [entity]}
+    def write(self, chat: int, person: int, text: str, to: int | None = None) -> None:
+        """Somebody writes a message, perhaps as a reply: `to` one of the bot's by its number, or with 0 to another
+        person's."""
+        said: dict[str, Any] = {"message_id": 10**6, "date": 1_798_000_000, "text": text}
+        if text.startswith("/"):
+            said["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]
+        if to is not None:
+            before = self.sent[to] if to else {"text": "x"}
+            says = {"caption" if "picture" in before and not before["apart"] else "text": before["text"]}
+            by = {"message_id": to or 10**5, "date": 1_798_000_000, "from": THE_BOT if to else who(BEN)}
+            said["reply_to_message"] = {**by, **says, "chat": chat_of(chat)}
         self._happens({"message": {**said, "chat": chat_of(chat), "from": who(person)}})
 
     def tap(self, chat: int, person: int, message: int, data: str) -> str:
@@ -551,7 +560,10 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
 SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h)
     "zh": {
         "choose": "🚇 選一站",
-        "lines": "🚇 選一條線：",
+        "lines": "🚇 選一條線，或回覆站名，例如 頂溪：",
+        "which": "🚇 是哪一站？",
+        "similar": "🚇 沒有這一站。你是說：",
+        "none": "🚇 沒有這一站。可以打站名或編號",
         "stations": "選一站。",
         "back": "⬅️ 其他路線",
         "own": {"t": "🧭 半日遊", "h": "⛰️ 爬山"},
@@ -569,7 +581,10 @@ SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h
     },
     "en": {
         "choose": "🚇 Choose a station",
-        "lines": "🚇 Choose a line:",
+        "lines": "🚇 Choose a line, or reply with a station's name, such as Dingxi:",
+        "which": "🚇 Which station?",
+        "similar": "🚇 There's no such station. Did you mean:",
+        "none": "🚇 There's no such station. Send its name",
         "stations": "Choose a station.",
         "back": "⬅️ Other lines",
         "own": {"t": "🧭 Half a day here", "h": "⛰️ Hike here"},
@@ -950,6 +965,59 @@ class Proof:
             last[chat] = self.cards[name] = number
         return len(stops)
 
+    def type(self) -> int:
+        """In every chat by turns, somebody types each station's names and numbers: by themselves in a private chat, as
+        a reply to the bot in a group, or after /mrt in either. Gives how many times."""
+        said = []
+        for name, station in self.stations.items():
+            said.append((name, random.choice((name, f"捷運{name}站", name.replace("台", "臺")))))
+            said.append((name, random.choice((station["english"], f"{station['english'].lower()} station"))))
+            said += [(name, code) for code in station["codes"]]
+        for i, (name, text) in enumerate(random.sample(said, len(said))):
+            chat = ALLOWED[i % len(ALLOWED)]
+            person = self.somebody(chat, i)
+            if i // len(ALLOWED) % 2:
+                self.ask(chat, person, f"/mrt{'@proof_bot' if chat < 0 else ''} {text}")
+            else:
+                self.ask(chat, person, text, self.newest(chat) if chat < 0 else None)
+            assert self.check(len(self.telegram.sent), self.language[person]) == name, text
+        return len(said)
+
+    def type_what_is_unclear(self) -> None:
+        """Then the bot asks, or says how to write it. But it doesn't break into a group's talk."""
+        for person in (ANNA, BEN):
+            language = self.language[person]
+            says = SAYS_OF_A_CHOICE[language]
+            for text, answer, names in (
+                ("國小", "which", ["中山國小", "三重國小", "新和國小"]),
+                ("木柵動物園", "which", ["木柵", "動物園"]),
+                ("Dinxi", "similar", ["頂溪"]),
+                ("謝謝", "none", []),
+            ):
+                given = self.ask(person, person, text)
+                assert given["text"].startswith(says[answer]), (text, given["text"])
+                *stations, last = given["buttons"].values()
+                assert last == {"text": says["choose"], "callback_data": "m"}, last
+                called = [name if language == "zh" else self.stations[name]["english"] for name in names]
+                shown = [button["text"].removeprefix("⛰️ ") for button in stations]
+                assert shown[: len(names)] == called and (answer == "similar" or len(shown) == len(names)), shown
+                if names:
+                    number = len(self.telegram.sent)
+                    self.turns_into(number, person, rf"o:{self.key(names[0])}:\d+:0")
+                    assert self.check(number, language) == names[0]
+
+        newest, count = self.newest(GROUP), len(self.telegram.sent)
+        for text, to in (("頂溪", None), ("頂溪", 0), ("頂溪好玩嗎？", newest), ("謝謝", newest)):
+            self.telegram.write(GROUP, ANNA, text, to)
+        assert self.ask(ANNA, ANNA, "/start")["chat"] == ANNA and len(self.telegram.sent) == count + 1, "it broke in"
+        self.ask(GROUP, ANNA, "/mrt@proof_bot")
+        slip = self.ask(GROUP, ANNA, "丁溪", len(self.telegram.sent))  # to its question for a name
+        assert slip["text"] == SAYS_OF_A_CHOICE["zh"]["similar"] and "頂溪" in slip["buttons"], slip
+
+    def newest(self, chat: int) -> int:
+        """The number of the bot's last message there."""
+        return max(number for number, message in self.telegram.sent.items() if message["chat"] == chat)
+
     def check_lines(self, number: int, language: str, lines: Collection[str]) -> dict[str, str]:
         """That the message shows all the lines. Gives what each is called."""
         message = self.telegram.sent[number]
@@ -1134,9 +1202,9 @@ class Proof:
         others = SAYS[self.language[chat]][1]
         return next(n for n in reversed(numbers) if others in self.telegram.sent[n]["buttons"])
 
-    def ask(self, chat: int, person: int, text: str) -> dict[str, Any]:
+    def ask(self, chat: int, person: int, text: str, to: int | None = None) -> dict[str, Any]:
         before = len(self.telegram.sent)
-        self.telegram.write(chat, person, text)
+        self.telegram.write(chat, person, text, to)
         self.telegram.wait(f"an answer to {text}", lambda: len(self.telegram.sent) > before)
         self.others += 1
         return self.telegram.sent[before + 1]
@@ -1145,9 +1213,10 @@ class Proof:
         """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
         so once the draws are there, it has seen the rest."""
         sent = len(self.telegram.sent)
-        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/lang", "hello")
+        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/lang", "頂溪", "hello")
         writes = [(STRANGER, STRANGER, text) for text in texts]
-        writes.append((STRANGE_GROUP, ANNA, "/draw"))  # not even a friend, in a group that isn't on the list
+        # Not even a friend gets one, in a group that isn't on the list.
+        writes += [(STRANGE_GROUP, ANNA, text) for text in ("/draw", "/mrt 頂溪", "頂溪")]
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
@@ -1186,6 +1255,8 @@ class Proof:
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
         buttons = self.choose()
+        typed = self.type()
+        self.type_what_is_unclear()
         self.nearest("h")
         round_ = {chosen: self.onward("h", chosen) for chosen in ("象山", "劍潭", "頂溪")}
         self.draws(TRIPS // 2 - SILENT_TRIPS, "/trip")
@@ -1317,6 +1388,16 @@ class Proof:
             "Choosing",
             f"/mrt, typed or tapped, gives the lines, and their {buttons} buttons open all {len(self.stations)} "
             f"stations in the same message; {bare} of them say that there's no place to recommend",
+        )
+        report(
+            "Typing",
+            f"{typed} names and numbers, in Chinese and English, by themselves, after /mrt or as a reply: each opened "
+            "its station",
+        )
+        report(
+            "Unclear names",
+            "國小 asks which of three, Dinxi and 丁溪 offer 頂溪, and 謝謝 says how to write a name; in a group, "
+            "whoever didn't ask the bot got no answer",
         )
         report(
             "Nearest hike",
