@@ -7,6 +7,7 @@ from importlib.resources import files
 from typing import Any
 
 type Point = tuple[float, float]  # latitude, longitude
+TAIPEI_CITY, NEW_TAIPEI = "臺北市", "新北市"  # as the sources write them
 
 
 @dataclass(frozen=True)
@@ -47,8 +48,8 @@ class Hike:
     english: str
     why: str
     why_english: str
-    trails: tuple[int, ...]  # the city's numbers
-    districts: tuple[str, ...]  # whose forecasts count
+    trails: tuple[int, ...]  # the cities' numbers
+    districts: tuple[str, ...]  # whose forecasts count, each with its city; first the one where it starts
     start: End
     via: tuple[Stop, ...]
     end: End
@@ -59,8 +60,15 @@ class Hike:
     closed: date | None  # the last day of a long closure
     note: str  # what to know beforehand: rock or ropes, which are slippery after rain
     note_english: str
-    notices: tuple[str, ...]  # the words by which the city's notices would name it
+    notices: tuple[str, ...]  # the words by which Taipei's notices would name it
     park: tuple[str, ...]  # the same for the national park's notices, if part of it is in there
+    closures: tuple[str, ...]  # and for New Taipei's list of closed trails
+    still_open: tuple[str, ...]  # the words by which a line there says that this way is open all the same
+
+    @property
+    def cities(self) -> tuple[str, ...]:
+        """Whose warnings and notices count; first the one where it starts."""
+        return tuple(dict.fromkeys(district[: len(TAIPEI_CITY)] for district in self.districts))
 
     @property
     def time(self) -> timedelta:
@@ -75,7 +83,6 @@ class Hike:
 @dataclass(frozen=True)
 class Hikes:
     hikes: dict[str, Hike]  # by id
-    of: int  # how many trails the city has
     sources: tuple[dict[str, str], ...]  # name, english, url, licence, date
 
     @property
@@ -104,8 +111,10 @@ def load(text: str | None = None) -> Hikes:
                 "closed": date.fromisoformat(row["closed"]) if row["closed"] else None,
                 "notices": tuple(row["notices"]),
                 "park": tuple(row["park"]),
+                "closures": tuple(row["closures"]),
+                "still_open": tuple(row["still_open"]),
             }
         )
         for row in data["hikes"]
     ]
-    return Hikes({hike.id: hike for hike in hikes}, data["of"], tuple(data["sources"]))
+    return Hikes({hike.id: hike for hike in hikes}, tuple(data["sources"]))

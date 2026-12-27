@@ -28,18 +28,19 @@ class Slot:
 
 @dataclass(frozen=True)
 class Alert:
-    """A warning for the city."""
+    """A warning for a city."""
 
     name: str
     start: datetime
     end: datetime
+    city: str
 
     @property
     def storm(self) -> bool:
         return "雨" in self.name or "颱風" in self.name
 
 
-type Forecast = Mapping[str, Sequence[Slot]]  # by district
+type Forecast = Mapping[str, Sequence[Slot]]  # by district, each with its city
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,7 @@ def window(
         return STORM  # for all we know
     slots = [slot for district in hike.districts for slot in forecast[district]]
     slots = [slot for slot in slots if slot.end > midnight and slot.start < dark]
+    alerts = [alert for alert in alerts if alert.city in hike.cities]
     alerts = [alert for alert in alerts if alert.end > max(now, midnight) and alert.start < dark]
 
     # A storm ends the day, since the trails stay bad after it. Likely rain passes, but not for rock and ropes: those

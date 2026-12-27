@@ -17,15 +17,17 @@ A Telegram bot in Docker that draws a station:
 
 ## Second piece
 
-`/hike` draws a 郊山 in Taipei, for the first of three days that will do:
+`/hike` draws a 郊山 in Taipei or New Taipei, for the first of three days that will do:
 
-- **26 hikes,** made of 61 of the city's 154 trails (data.gov.tw 145689), from one metro station or bus stop to another.
+- **35 hikes,** made of 63 of Taipei's 154 trails (data.gov.tw 145689) and 11 of New Taipei's (in 7777), from one metro
+  station or bus stop to another.
 - **When:** the chance of rain, and the latest start to be down half an hour before sunset. No hike in thunder or under
   a heavy rain warning, or if nobody knows.
 - **How:** the ride there and back, the points on the way, length, climb and time, and a map of the route: a picture
   in the message, and a link.
-- **Whether it's open:** nobody checked. It says so, with a link to the city's notices, and to the national park's for
-  the five hikes that are partly in Yangmingshan. It doesn't draw a hike that they named in the last two weeks.
+- **Whether it's open:** nobody checked. It says so, with a link to Taipei's notices, to the national park's for the
+  five hikes that are partly in Yangmingshan, and to New Taipei's list of closed trails. It doesn't draw a hike that a
+  notice named in the last two weeks, or that the list calls closed.
 
 ## Third piece
 
@@ -45,8 +47,8 @@ A Telegram bot in Docker that draws a station:
 - **Or type it:** its name in Chinese or English, its number, or a part of the name. In a private chat that is all, and
   in a group it comes after `/mrt` or as a reply to the bot. If it isn't clear which station it is, the bot asks.
 - **The same message as from `/draw`,** with two more buttons: 🧭 half a day and ⛰️ a hike.
-- **Every station has both:** 88 of the 155 have half a day of their own, and 25 a hike. The others give the nearest, and
-  say how many stops and changes it is.
+- **Every station has both:** 88 of the 155 have half a day of their own, and 32 a hike. The others give the nearest,
+  and say how many stops and changes it is.
 - **Nearest** counts the stops, the changes and the bus up the hill. 再遠一點 gives the next nearest.
 - **The same rules for weather, daylight and notices.** If a nearer one is out, it says which and why.
 

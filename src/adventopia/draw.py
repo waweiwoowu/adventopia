@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from typing import TypeGuard
 
 from adventopia.hikes import Hike
-from adventopia.outside import News, Notice
+from adventopia.outside import Closure, News, Notice
 from adventopia.places import Place, Station
 from adventopia.when import TAIPEI, Alert, Window, window
 
@@ -17,7 +17,7 @@ HIKES_REMEMBERED = 10  # and its last hikes
 DAYS = 3  # today, tomorrow and the day after
 NEW = timedelta(days=14)  # a hike that a notice named since then may be closed, so it isn't drawn
 CLOSED = "closed"  # why not on a day, besides the reasons in when.py
-NOTICED, WEATHER = "noticed", "weather"  # and why not on any of the days
+NOTICED, UNREAD, WEATHER = "noticed", "unread", "weather"  # and why not on any of the days
 SHOWN = 3  # places at a time
 FAR = 1  # stars that a place 15 minutes away loses: it often has a nearer station of its own
 LUCK = 1  # stars that chance adds at most
@@ -63,8 +63,10 @@ class Outing:
     skipped: tuple[str, ...]  # why not on the days before, one for each: DARK, RAIN, STORM, WARNING or CLOSED
     wet: bool  # rain is likely on all the days, so this is the best there is
     alerts: tuple[Alert, ...]  # warnings for the day that don't rule it out, such as wind
-    notices: tuple[Notice, ...] | None  # the city's older ones that name it, the newest first; None if it can't be read
-    park: tuple[Notice, ...] | None  # and the national park's
+    # What is told of it that doesn't rule it out either. None for what can't be read.
+    notices: tuple[Notice, ...] | None  # Taipei's older ones that name it, the newest first
+    park: tuple[Notice, ...] | None  # the national park's
+    closures: tuple[Closure, ...] | None  # New Taipei's list: what is over by that day, or only near the way
 
 
 def hike(
@@ -82,8 +84,7 @@ def hike(
     open_ = [one for one in hikes if not _noticed(one, now, news)]
 
     def look(one: Hike, day: date, dry: bool) -> Window | str:
-        closed = one.closed is not None and day <= one.closed
-        return CLOSED if closed else window(one, day, now, forecast, alerts, dry)
+        return CLOSED if _shut(one, day, news) else window(one, day, now, forecast, alerts, dry)
 
     def fits(seen: Window | str) -> TypeGuard[Window]:
         return isinstance(seen, Window) and (half_day is None or seen.last >= half_day)
@@ -102,9 +103,12 @@ def hike(
                     today=today,
                     skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
                     wet=not dry,
-                    alerts=tuple(a for a in alerts if a.start < seen.down and a.end > seen.first),
+                    alerts=tuple(
+                        a for a in alerts if a.city in one.cities and a.start < seen.down and a.end > seen.first
+                    ),
                     notices=_that_name(one.notices, news.notices),
                     park=_that_name(one.park, news.park),
+                    closures=_listed(one, news),
                 )
     return None
 
@@ -122,10 +126,27 @@ def first_hike(hikes: Iterable[Hike], now: datetime, news: News) -> Outing | Non
 
 
 def why_not(one: Hike, now: datetime, news: News) -> str:
-    """What is against a hike on all of the days: CLOSED, NOTICED or, if it's neither, the WEATHER."""
-    if one.closed is not None and one.closed >= now.astimezone(TAIPEI).date() + timedelta(days=DAYS - 1):
+    """What is against a hike on all of the days: CLOSED, NOTICED, UNREAD if nobody knows the weather there, or else the
+    WEATHER."""
+    if _shut(one, now.astimezone(TAIPEI).date() + timedelta(days=DAYS - 1), news):
         return CLOSED
-    return NOTICED if _noticed(one, now, news) else WEATHER
+    if _noticed(one, now, news):
+        return NOTICED
+    return WEATHER if all(district in (news.forecast or {}) for district in one.districts) else UNREAD
+
+
+def _shut(one: Hike, day: date, news: News) -> bool:
+    """Whether it's closed that day, by the table or by New Taipei's list."""
+    lines = [line for line in _listed(one, news) or () if not any(word in line.text for word in one.still_open)]
+    return (one.closed is not None and day <= one.closed) or any(line.on(day) for line in lines)
+
+
+def _listed(one: Hike, news: News) -> tuple[Closure, ...] | None:
+    """The lines of New Taipei's list that name it, in its own districts: 獅頭山公園 is in another one."""
+    if news.closures is None:
+        return None
+    near = [line for line in news.closures if line.district in ("", *one.districts)]
+    return tuple(line for line in near if any(word in line.text for word in one.closures))
 
 
 def _noticed(one: Hike, now: datetime, news: News) -> bool:

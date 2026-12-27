@@ -5,9 +5,10 @@ are gone, strangers, restarts, and no data sources.
     uv run --no-sync python scripts/prove.py
 
 It builds the image and starts it as staging does, on a Docker network with no way out. A stand-in for Telegram, the
-weather office, the city's and the national park's notices, and Google (this same file, in a second container) writes
-and taps as people would, and checks every answer against places.json and hikes.json. It needs Docker, no token or key,
-and under a minute once the image's base is there. It exits with 1 if anything is wrong."""
+weather office, Taipei's and the national park's notices, New Taipei's list of closed trails, and Google (this same
+file, in a second container) writes and taps as people would, and checks every answer against places.json and
+hikes.json. It needs Docker, no token or key, and about a minute once the image's base is there. It exits with 1 if
+anything is wrong."""
 
 import contextlib
 import html
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "123456:proof-of-the-first-piece"
 DRAWS, REMEMBERED = 1000, 20
 HIKES, HIKES_REMEMBERED = 750, 10
+BLIND = 50  # of the hikes, those while the bot can't read New Taipei's forecast
 TRIPS, SILENT_TRIPS, FREE = 500, 10, 1000  # half days, those while Google is down, and the questions it may get
 KEY = "a-key-for-the-proof"
 
@@ -83,6 +85,7 @@ def outside() -> int:
             "WEATHER_URL": "http://telegram:8081",
             "NOTICES_URL": "http://telegram:8081/notices",
             "PARK_URL": "http://telegram:8081/park",
+            "CLOSURES_URL": "http://telegram:8081/closures",
             "GOOGLE_MAPS_API_KEY": KEY,
             "GOOGLE_URL": "http://telegram:8081",
         }
@@ -125,7 +128,7 @@ def look_at_the_log(log: str, health: str) -> int:
         "no token or key in it": TOKEN not in log and KEY not in log,
         "each stranger named once a run": Counter(named) == {STRANGER: 1, STRANGE_GROUP: 1},
         "no errors": "ERROR" not in log and "Traceback" not in log,
-        "three restarts": runs == 4,
+        "four restarts": runs == 5,
     }
     wrong = [what for what, true in fine.items() if not true]
     if wrong:
@@ -304,23 +307,34 @@ def who(person: int) -> dict[str, Any]:
     return {"id": person, "is_bot": False, "first_name": "Someone", **language}
 
 
-# ---- Inside: the stand-in for the weather office, and the city's and the park's notices ----
+# ---- Inside: the stand-in for the weather office, the notices and the list of closed trails ----
 
 TAIPEI = timezone(timedelta(hours=8))
-FINE, STORM, TYPHOON, DOWN = "fine", "storm", "typhoon", "down"
-WORST = "中山區"  # where a storm stays all the days: the hikes there must not come up
+TAIPEI_CITY, NEW_TAIPEI = "臺北市", "新北市"
+FINE, STORM, HALF, TYPHOON, DOWN = "fine", "storm", "half", "typhoon", "down"
+WORST = "臺北市中山區"  # where a storm stays all the days: the hikes there must not come up
+WIND = "陸上強風特報"  # for New Taipei only: each of its hikes says so, and Taipei's over rocks still come up
 NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
 OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
 PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, whose words for a hike are others
 PARKS_OLD_NOTICE = "坪頂古圳步道 <修繕>" + "，部分路段請改道" * 20  # too long to go under a picture in English
 PARKS_OTHERS = "竹子湖的故事館閉館"  # a museum: the hike of that name comes up, without the notice
 PARK_PAGE = "https://www.ymsnp.gov.tw/ch/titlelist/news"
+# New Taipei's list, a line for each of five districts.
+SHUT_THERE = "鳶山步道崩塌，暫停開放"  # without an end: the hike must not come up
+ENDING = "大同山步道封閉至"  # today: the hike comes up only for tomorrow
+ENDED = "孫龍步道暫時封閉至"  # yesterday: the hike comes up, with these words
+BESIDE = "和美山步道部分路段封閉（藍線，綠線不受影響）"  # the hike takes the green line: it comes up, with these words
+ELSEWHERE = "獅頭山公園的步道封閉"  # not where the hikes are that go over 獅頭山: they come up, without these words
+LIST = {"三峽區": SHUT_THERE, "樹林區": ENDING, "鶯歌區": ENDED, "新店區": BESIDE, "金山區": ELSEWHERE}
+LIST_PAGE = "https://newtaipei.travel/zh-tw/news/detail/1480"
 
 
 class Outdoors:
-    """opendata.cwa.gov.tw's files, the feed of www.geo.gov.taipei and the list of www.ymsnp.gov.tw, in the weather that
-    `sky` says. In a STORM it thunders all of today, and tomorrow from noon on, but in one district on all the days, and
-    the park doesn't answer. In a TYPHOON there's a warning until the fourth day."""
+    """opendata.cwa.gov.tw's files, the feed of www.geo.gov.taipei, the list of www.ymsnp.gov.tw and the page of
+    newtaipei.travel, in the weather that `sky` says. In a STORM it thunders all of today, and tomorrow from noon on,
+    but in one district on all the days, and the park and New Taipei's page don't answer. It's as when it's FINE in the
+    HALF, but New Taipei's forecast doesn't answer. In a TYPHOON there's a warning until the fourth day."""
 
     def __init__(self) -> None:
         self.sky = FINE
@@ -331,14 +345,20 @@ class Outdoors:
         now = datetime.now(TAIPEI)
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         if path == "/Forecast/F-D0047-061.json":
-            return json.dumps(self._forecast(now, midnight)).encode()
+            return json.dumps(self._forecast(TAIPEI_CITY, now, midnight)).encode()
+        if path == "/Forecast/F-D0047-069.json":
+            return b"" if self.sky == HALF else json.dumps(self._forecast(NEW_TAIPEI, now, midnight)).encode()
         if path == "/Warning/W-C0033-001.json":
             until = {"startTime": midnight.isoformat(), "endTime": (midnight + timedelta(days=4)).isoformat()}
             typhoon = {"info": {"phenomena": "陸上颱風", "significance": "警報"}, "validTime": until}
-            here = {"hazards": typhoon} if self.sky == TYPHOON else None
-            return json.dumps(
-                {"cwaopendata": {"dataset": {"location": [{"locationName": "臺北市", "hazardConditions": here}]}}}
-            ).encode()
+            wind = {"info": {"phenomena": WIND[:-2], "significance": WIND[-2:]}, "validTime": until}
+            here = {TAIPEI_CITY: None, NEW_TAIPEI: {"hazards": wind}}
+            if self.sky == TYPHOON:
+                here = {city: {"hazards": typhoon} for city in here}
+            places = [{"locationName": city, "hazardConditions": hazards} for city, hazards in here.items()]
+            return json.dumps({"cwaopendata": {"dataset": {"location": places}}}).encode()
+        if path == "/closures":
+            return b"" if self.sky == STORM else self._list(now.date()).encode()
         if path == "/park":
             return b"" if self.sky == STORM else json.dumps(self._park(now)).encode()
         assert path == "/notices", path
@@ -363,11 +383,28 @@ class Outdoors:
             for id, (title, up, down) in enumerate(rows, 1)
         ]
 
-    def _forecast(self, now: datetime, midnight: datetime) -> dict[str, Any]:
+    def _list(self, today: date) -> str:
+        """New Taipei's page, which mixes line breaks with lists."""
+
+        def day(before: int) -> str:
+            then = today - timedelta(days=before)
+            return f"{then.year - 1911}年{then.month}月{then.day}日"
+
+        lines = {**LIST, "樹林區": ENDING + day(0), "鶯歌區": ENDED + day(1)}
+        (first, line), *more = lines.items()
+        others = "".join(f"<br> 【{district}】<ol><li>{line}</ol>" for district, line in more)
+        page = f"<section class=manual-script-blk><p>【{first}】<br> 1.{line}<br> {others}</p></section>"
+        return f"<!DOCTYPE html><html><meta charset=utf-8><section><h1>步道封閉</h1></section>{page}</html>"
+
+    def _forecast(self, city: str, now: datetime, midnight: datetime) -> dict[str, Any]:
         hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
-        districts = {district for hike in hikes for district in hike["districts"]}
-        places = [{"LocationName": one, "WeatherElement": self._district(one, midnight)} for one in districts]
-        dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": {"Location": places}}
+        districts = {district for hike in hikes for district in hike["districts"] if district.startswith(city)}
+        places = [
+            {"LocationName": one.removeprefix(city), "WeatherElement": self._district(one, midnight)}
+            for one in districts
+        ]
+        locations = {"LocationsName": city, "Location": places}
+        dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": locations}
         return {"cwaopendata": {"Dataset": dataset}}
 
     def _district(self, name: str, midnight: datetime) -> list[dict[str, Any]]:
@@ -525,6 +562,22 @@ SAYS_OF_THE_PARK = {
         " (those of the last six months don't mention these trails).",
     ),
 }
+SAYS_OF_THE_LIST = {
+    "zh": (
+        "新北市的步道封閉資訊",
+        "有一段在新北市，也請看",
+        "（我現在讀不到）。",
+        "（上面沒有這裡）。",
+        "封閉的路段不在這條路上",
+    ),
+    "en": (
+        "New Taipei's list of closed trails",
+        "Part of it is in New Taipei: look at ",
+        " (I can't read it right now).",
+        " (this one isn't on it).",
+        "The closed part isn't on this hike.",
+    ),
+}
 SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
     "zh": {
         "again": "🎲 再抽半日遊",
@@ -576,6 +629,7 @@ SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h
         "instead": r"本來是(.+)，但(.+)。",
         "closed": "步道還沒開放",
         "noticed": "步道剛有公告",
+        "unread": "我現在讀不到那裡的天氣預報",
         "weather": "這三天天氣都不合適",
         "not then": "這段時間沒有適合的景點",
     },
@@ -597,6 +651,7 @@ SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h
         "instead": r"It would have been (.+), but (.+)\.",
         "closed": "the trail is still closed",
         "noticed": "its trail has a new notice",
+        "unread": "I can't read the forecast there right now",
         "weather": "the weather won't do on any of these three days",
         "not then": "nothing there suits that time",
     },
@@ -639,6 +694,15 @@ class Proof:
             hike["name"] for hike in hikes if any(word in PARKS_NEW_NOTICE for word in hike["park"])
         }
         assert (len(self.named), len(self.named_by_the_park)) == (2, 1), (self.named, self.named_by_the_park)
+        self.over_there = {hike["name"] for hike in hikes if any(NEW_TAIPEI in one for one in hike["districts"])}
+        self.listed = {  # by name, the line of New Taipei's list
+            hike["name"]: line
+            for hike in hikes
+            for district, line in LIST.items()
+            if NEW_TAIPEI + district in hike["districts"] and any(word in line for word in hike["closures"])
+        }
+        assert sorted(self.listed.values()) == sorted([SHUT_THERE, ENDING, ENDED, BESIDE]), self.listed
+        self.shut_there = {name for name, line in self.listed.items() if line == SHUT_THERE}
         self.flooded = {hike["name"] for hike in hikes if WORST in hike["districts"]}
         self.own = {  # by station, the hikes that begin or end there
             name: {hike["name"] for hike in hikes if station["codes"] in (hike["start"]["codes"], hike["end"]["codes"])}
@@ -660,6 +724,7 @@ class Proof:
         self.climbed: dict[int, int] = {}  # by number, those half days' chats
         self.trips: Counter[str] = Counter()  # what there was in them
         self.days: Counter[int] = Counter()  # how far ahead the hikes were
+        self.seen_on_the_list: Counter[str] = Counter()  # the hikes that came with a line of New Taipei's list
         self.maps: Counter[str] = Counter()  # where the hikes' pictures were
         self.others = 0  # messages that nobody drew
         self.cards: dict[str, int] = {}  # by number, the message of each station that somebody chose
@@ -746,6 +811,8 @@ class Proof:
         hike = self.hikes[name]
         assert name not in self.named, f"{name} is in a new notice"
         assert self.outdoors.sky != STORM or name not in self.flooded, f"{name} is in a storm on all the days"
+        assert self.outdoors.sky != HALF or name not in self.over_there, f"nobody knows the weather of {name}"
+        assert (WIND in message["text"]) == (name in self.over_there), message["text"]
         trail = next(line for line in lines if line.startswith("📋"))
         assert unchecked in trail and (OLD_NOTICE in trail) == (name == "虎山"), trail
         if hike["park"]:
@@ -759,6 +826,7 @@ class Proof:
         dates_said = [f"{d.month}/{d.day}（" if language == "zh" else f"{d:%A} {d.day} {d:%B}" for d in dates]
         ahead = [f"{word}{said}" in when for word, said in zip(days, dates_said, strict=True)].index(True)
         assert hike["closed"] < f"{dates[ahead]}", f"{name} is closed until {hike['closed']}"
+        self.check_the_list(name, lines, message["html"], language, ahead)
         clocks = next(line for line in lines if line.startswith("🕘"))
         *_, start, limit = (int(h) * 60 + int(m) for h, m in re.findall(r"(\d\d):(\d\d)", clocks))
         done = start + hike["minutes"]
@@ -932,6 +1000,26 @@ class Proof:
             old = name.startswith("坪頂古圳")
             assert (PARKS_OLD_NOTICE in line, f'<a href="{PARK_PAGE}/2">' in html) == (old, old), line
             assert old or line.endswith(unnamed), line
+
+    def check_the_list(self, name: str, lines: list[str], html: str, language: str, ahead: int) -> None:
+        """What the message says about New Taipei's list, which the bot can't read in a STORM."""
+        called, partly, unread, unlisted, beside = SAYS_OF_THE_LIST[language]
+        if name not in self.over_there:
+            assert "newtaipei.travel" not in html, html
+            return
+        line = next(line for line in lines if called in line)
+        cities = {district[:3] for district in self.hikes[name]["districts"]}
+        assert line.startswith(partly if TAIPEI_CITY in cities else "📋") and f'<a href="{LIST_PAGE}">' in html, line
+        assert ("geo.gov.taipei" in html) == (TAIPEI_CITY in cities), html
+        if self.outdoors.sky == STORM:
+            assert line.endswith(unread), line
+            return
+        words = self.listed.get(name)
+        assert name not in self.shut_there, f"{name} is on New Taipei's list"
+        assert words != ENDING or ahead == 1, f"{name} is closed until today"
+        assert (words in line if words else line.endswith(unlisted)) and (beside in line) == (words == BESIDE), line
+        if words:
+            self.seen_on_the_list[name] += 1
 
     def choose(self) -> int:
         """In every chat by turns, somebody opens each station of each line, from the lines that /mrt gives, or the
@@ -1121,9 +1209,13 @@ class Proof:
 
     def out(self) -> dict[str, set[str]]:
         """The hikes that must not come up now, by what the bot says about them."""
-        storm = self.outdoors.sky == STORM  # then nobody can read the park's notices
-        noticed = self.named if storm else self.named | self.named_by_the_park
-        return {"closed": self.shut, "noticed": noticed, "weather": self.flooded if storm else set()}
+        storm = self.outdoors.sky == STORM  # then nobody can read the park's notices, and New Taipei's list
+        return {
+            "closed": self.shut if storm else self.shut | self.shut_there,
+            "noticed": self.named if storm else self.named | self.named_by_the_park,
+            "unread": self.over_there if self.outdoors.sky == HALF else set(),
+            "weather": self.flooded if storm else set(),
+        }
 
     def key(self, station: str) -> str:
         code: str = self.stations[station]["codes"][0]
@@ -1276,7 +1368,7 @@ class Proof:
             assert [one["callback_data"] for one in help["buttons"].values()] == ["d", "h", "t", "m"], help["buttons"]
             assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
             assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
-            assert "www.ymsnp.gov.tw" in help["html"], help["html"]
+            assert "www.ymsnp.gov.tw" in help["html"] and "newtaipei.travel" in help["html"], help["html"]
         menu = self.brings(len(telegram.sent), BEN, "m")
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("好")
         self.language[BEN] = "zh"
@@ -1299,7 +1391,14 @@ class Proof:
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("OK")
         self.language[BEN] = "en"
         self.seen_hikes.clear()
-        self.draws(HIKES * 2 // 3, "/hike")
+        self.draws(HIKES * 2 // 3 - BLIND, "/hike")
+        in_the_storm = self.seen_hikes.keys() | set()
+        self.nearest("h")
+
+        self.restart(HALF)
+        self.seen_hikes.clear()
+        self.draws(BLIND, "/hike")
+        in_taipei = len(self.seen_hikes)
         self.nearest("h")
 
         self.restart(TYPHOON)
@@ -1328,10 +1427,12 @@ class Proof:
         assert telegram.uploads.pop(forgotten) == 2 and set(telegram.uploads.values()) == {1}, telegram.uploads.values()
         open_ = self.hikes.keys() - self.shut - self.named
         dry = open_ - self.flooded
-        assert self.seen_hikes.keys() == dry, f"never drawn: {dry - self.seen_hikes.keys()}"
-        assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(open_ - self.named_by_the_park)}, round_
+        assert in_the_storm == dry, f"never drawn: {dry - in_the_storm}"
+        told = open_ - self.named_by_the_park - self.shut_there
+        assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(told)}, round_
+        assert self.seen_on_the_list.keys() == self.listed.keys() - self.shut_there, self.seen_on_the_list
         assert len(self.half_days) - 12 <= round_["half days"] <= len(self.half_days), round_  # a few need daylight
-        assert all(self.passed[why] for why in ("closed", "noticed", "weather")), self.passed
+        assert all(self.passed[why] for why in ("closed", "noticed", "unread", "weather")), self.passed
         report("1,000 stations", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED}")
         report("Which", f"{len(self.seen_stations)} of the {len(self.worth)} worth a trip came up, and no other")
         report("Places", f"{places} of the {len(self.places)} came up, all within 15 minutes on foot")
@@ -1357,7 +1458,12 @@ class Proof:
         report("In fine weather", f"{fine.get(0, 0)} for today and {fine.get(1, 0)} for tomorrow, all down before dark")
         report("In storms", "thunder today and tomorrow noon: each hike is for tomorrow, and down by noon")
         report("In one district", f"thunder on all three days: never {'、'.join(self.flooded)}, which is there")
-        report("In a typhoon", "no hike, and none while the forecast can't be read; stations still come up")
+        report(
+            "In one city",
+            f"without New Taipei's forecast {BLIND} hikes, on {in_taipei} in Taipei, and none that goes over there; a "
+            f"wind warning for New Taipei was on each of its {len(self.over_there)} hikes, and on no other",
+        )
+        report("In a typhoon", "no hike, and none while no forecast can be read; stations still come up")
         report(
             "Closed trails", f"never {'、'.join(sorted(self.shut | self.named))}; each message says that nobody checked"
         )
@@ -1365,6 +1471,14 @@ class Proof:
             "The park",
             f"never {'、'.join(self.named_by_the_park)}, which its notice names; when it didn't answer, its "
             f"{len(park)} open hikes came up, and each message said so",
+        )
+        beside, ended, ending = (
+            next(name for name, line in self.listed.items() if line == one) for one in (BESIDE, ENDED, ENDING)
+        )
+        report(
+            "New Taipei's list",
+            f"never {'、'.join(self.shut_there)}, which it names; {beside}, which it leaves open, and {ended}, closed "
+            f"until yesterday, came with its words, and {ending}, closed until today, only for tomorrow",
         )
         report(
             "Gone buttons", "🚫 不適合我們 and what came after it, on old messages: each tap is told so, and no more"
@@ -1411,8 +1525,9 @@ class Proof:
         report(
             "Passed over",
             f"a nearer hike that is closed {self.passed['closed']} times, one in a new notice "
-            f"{self.passed['noticed']}, one in thunder {self.passed['weather']}, and a station with nothing at that "
-            f"hour {self.passed['not then']}: each message said which, and why",
+            f"{self.passed['noticed']}, one in thunder {self.passed['weather']}, one without a forecast "
+            f"{self.passed['unread']}, and a station with nothing at that hour {self.passed['not then']}: each message "
+            "said which, and why",
         )
         report(
             "A bit farther",
@@ -1426,7 +1541,7 @@ class Proof:
         )
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
         report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
-        report("Three restarts", "it kept the last stations, hikes and languages; buttons on old messages still work")
+        report("Four restarts", "it kept the last stations, hikes and languages; buttons on old messages still work")
         report("No way out", "the bot's network reached only the stand-ins")
         report("Speed", f"{half / (DRAWS - 2 * len(ALLOWED)) * 1000:.0f} ms a station")
 

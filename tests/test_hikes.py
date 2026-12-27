@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from adventopia.hikes import End, load
+from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, End, load
 from adventopia.places import LINES, line_of
 from places import maps
 
@@ -42,19 +42,30 @@ def test_it_says_what_the_table_says() -> None:
             "closed": f"{hike.closed or ''}",
             "notices": " ".join(hike.notices),
             "park": " ".join(hike.park),
+            "closures": " ".join(hike.closures),
+            "still_open": " ".join(hike.still_open),
         }
-        assert now == {key: value for key, value in row.items() if key != "via"}, "run places/hikes.py again"
+        assert now == {key: row[key] for key in row if key not in ("districts", "via")}, "run places/hikes.py again"
+        assert set(row["districts"].split()) <= set(hike.districts), "run places/hikes.py again"
         assert [f"{stop.name}|{stop.english}".strip("|") for stop in hike.via] == [
             part.strip().rsplit(" ", 2)[0] if "|" in part else "" for part in row["via"].split(";")
         ]
 
 
 def test_each_hike_is_a_few_hours_and_not_a_mountain() -> None:
-    assert HIKES.of >= 150 and len(HIKES.hikes) >= 20
+    assert len(HIKES.hikes) >= 25
     for hike in HIKES.hikes.values():
         assert 60 <= hike.minutes <= 240 and hike.minutes % 10 == 0, hike.name
         assert 2000 <= hike.metres <= 8000 and hike.up <= 500 and hike.down <= 700, hike.name
-        assert hike.trails and hike.districts and hike.notices, hike.name
+
+
+def test_each_has_the_words_for_the_lists_of_its_cities() -> None:
+    for hike in HIKES.hikes.values():
+        assert hike.trails and hike.districts, hike.name
+        assert all(re.fullmatch(rf"({TAIPEI_CITY}|{NEW_TAIPEI})\w\w區", district) for district in hike.districts)
+        assert bool(hike.notices) == (TAIPEI_CITY in hike.cities), hike.name
+        assert bool(hike.closures) == (NEW_TAIPEI in hike.cities), hike.name
+    assert {city for hike in HIKES.hikes.values() for city in hike.cities} == {TAIPEI_CITY, NEW_TAIPEI}
 
 
 def test_each_begins_and_ends_at_a_metro_station_or_a_bus_that_often_goes_there() -> None:
@@ -64,7 +75,7 @@ def test_each_begins_and_ends_at_a_metro_station_or_a_bus_that_often_goes_there(
             assert 0 < end.every <= 60 if end.lines else (end.every, end.name) == (0, end.station), hike.name
             assert (end.last is not None) == bool(end.lines and end is hike.end), hike.name
             assert end.last is None or end.last >= time(19), hike.name  # so nobody who is down before dark misses it
-            assert 24.95 < end.at[0] < 25.2 and 121.45 < end.at[1] < 121.65, hike.name
+            assert 24.93 < end.at[0] < 25.2 and 121.35 < end.at[1] < 121.65, hike.name
 
 
 def test_each_name_is_in_english_too() -> None:
