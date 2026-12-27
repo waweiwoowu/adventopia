@@ -1,5 +1,5 @@
 """Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 500 half
-days, some with a hike, what isn't for a chat, strangers, restarts, and no data sources.
+days, some with a hike, buttons that are gone, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
@@ -20,7 +20,7 @@ import time
 import traceback
 import uuid
 from collections import Counter, deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, timezone
 from email import message_from_bytes
 from email.utils import format_datetime
@@ -542,17 +542,10 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
         "last": "the last one leaves its terminal at {}",
     },
 }
-NOT_US = {"zh": "🚫 不適合我們", "en": "🚫 Not for us"}
-UNDO = {"zh": "↩️ 已排除，復原", "en": "↩️ Excluded: undo"}
-WHOLE = {"zh": "🚫 整站：", "en": "🚫 The station: "}
-GET_BACK = {"zh": "↩️ 復原：", "en": "↩️ Undo: "}
-RETURN = {"zh": "⬅️ 返回", "en": "⬅️ Back"}
-EXCLUDED = {"zh": "好，這個聊天室不會再抽到「{}」。", "en": "OK, this chat won't get {} again."}
-EXCLUDED_TOO = {
-    "zh": "這站也不會了：剩下的景點不值得專程跑一趟。",
-    "en": " Nor this station: what's left there isn't worth a trip.",
-}
-INCLUDED = {"zh": "好，「{}」會再出現。", "en": "OK, {} can come up again."}
+# What only old messages still have: 🚫 不適合我們, and the buttons that came after it.
+OLD_BUTTONS = ["n:R28:7:0", "x:s:R28:7:0", "u:s:R28:7:0", "x:p:R28:7:0:379000000A_000002", "x:h:hushan", "u:h:hushan:t"]
+OLD_BUTTONS += [f"t{sign}:R28:379000000A_000002+Q1" for sign in "nb"] + ["tx:R28:379000000A_000002:R28", "tu:R28:Q1:Q1"]
+NO_LONGER = {"zh": "「不適合我們」已經拿掉了", "en": "“Not for us” is gone"}
 
 
 class Proof:
@@ -576,7 +569,6 @@ class Proof:
             "/hike": {chat: deque[str](maxlen=HIKES_REMEMBERED) for chat in ALLOWED},
         }
         self.recent["/trip"] = self.recent["/draw"]  # a half day counts as a draw of its station
-        self.never = {kind: {chat: set[str]() for chat in ALLOWED} for kind in ("station", "place", "hike")}  # by name
         self.last: dict[tuple[str, int], int] = {}  # each chat's last station and last hike
         self.language = {ANNA: "zh", BEN: "en", CARO: "zh"}
         self.seen_stations: Counter[str] = Counter()
@@ -619,12 +611,11 @@ class Proof:
                 hike = command == "/hike" or number in self.climbed
                 recent = self.recent["/hike" if hike else command][chat]
                 assert drawn not in recent, f"{drawn} again, within {recent.maxlen} draws, in {chat}"
-                assert hike or self.worth_a_trip(drawn, chat), f"{drawn} has too little left for {chat}"
                 recent.append(drawn)
                 (self.climbs if number in self.climbed else seen)[drawn] += 1
 
-    def check(self, number: int, language: str, more: Sequence[str] = ()) -> str:
-        """That a draw says what it should, with `more` buttons than usual. Gives the station."""
+    def check(self, number: int, language: str) -> str:
+        """That a draw says what it should. Gives the station."""
         message = self.telegram.sent[number]
         lines = message["text"].splitlines()
         again, others, food, unchecked = SAYS[language]
@@ -634,10 +625,7 @@ class Proof:
         assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
         assert lines[-1].startswith(unchecked), f"it doesn't say that the hours aren't checked: {lines[-1]}"
 
-        gone = self.never["place"][message["chat"]]
-        assert name not in self.never["station"][message["chat"]], f"{name} isn't for {message['chat']}"
         walks = {self.places[id]["name"]: (self.places[id], minutes) for id, minutes in station["walks"]}
-        walks = {place: walk for place, walk in walks.items() if place not in gone}
         shown = re.findall(r'^(🌙 )?<a href="([^"]+)">([^<]+)</a> · \D*(\d+)\D*$', message["html"], re.MULTILINE)
         assert 1 <= len(shown) <= 3 and message["html"].count("<a ") == len(shown), message["html"]
         for moon, link, text, minutes in shown:
@@ -652,7 +640,7 @@ class Proof:
             self.seen_places[place["id"]] += 1
 
         buttons = message["buttons"]
-        expected = [again, *([others] if len(walks) > 3 else []), food, NOT_US[language], *more]
+        expected = [again, *([others] if len(walks) > 3 else []), food]
         assert list(buttons) == expected, list(buttons)
         assert buttons[food]["url"].startswith("https://www.google.com/maps/search/?api=1&query="), buttons[food]
         return name
@@ -667,7 +655,6 @@ class Proof:
         name: str = titles[lines[0]]
         hike = self.hikes[name]
         assert name not in self.named, f"{name} is in a new notice"
-        assert name not in self.never["hike"][message["chat"]], f"{name} isn't for {message['chat']}"
         trail = next(line for line in lines if line.startswith("📋"))
         assert unchecked in trail and (OLD_NOTICE in trail) == (name == "虎山"), trail
         if hike["park"]:
@@ -710,7 +697,7 @@ class Proof:
         assert all(pin in message["html"] for pin in pins), message["html"]
         if half_day:
             buttons = [SAYS_OF_TRIPS[language]["again"], *buttons[1:]]
-        assert list(message["buttons"]) == [*buttons, NOT_US[language]], list(message["buttons"])
+        assert list(message["buttons"]) == buttons, list(message["buttons"])
         route, there = (message["buttons"][button]["url"] for button in buttons[1:])
         points = [hike["start"]["at"], *(stop[2:] for stop in hike["via"]), hike["end"]["at"]]
         assert route.startswith("https://brouter.de/brouter-web/#map="), route
@@ -741,9 +728,8 @@ class Proof:
             return self.check_climb(number, language, start)
 
         name = lines[0].removeprefix(says["title"]).rsplit(" ", 1)[-1]
-        station, chat = self.stations[name], message["chat"]
+        station = self.stations[name]
         assert lines[0] == says["title"] + (name if language == "zh" else f"{station['english']} {name}"), lines[0]
-        assert name not in self.never["station"][chat], f"{name} isn't for {chat}"
         assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
 
         def hours(clocks: tuple[int, int]) -> float:
@@ -763,7 +749,6 @@ class Proof:
             place, minutes = next(found for found in walks.values() if title.endswith(found[0]["name"]))
             assert title == place["name"] if language == "zh" else title == f"{place['english']} {place['name']}", line
             assert re.findall(r"\d+", walk) == [f"{minutes}"], line
-            assert place["name"] not in self.never["place"][chat], f"{title} isn't for {chat}"
             market, known = place["kind"] == "night market", self.google.hours[place["name"]]
             assert line.startswith("🌙") == market, line
             assert not market or hours((17, 24)) > 0.99, (line, start)
@@ -802,8 +787,7 @@ class Proof:
             assert not meals and all(self.google.hours[name] in (UNKNOWN, ANOTHER) for name in names), ideas
         self.trips["by Google" if googled else "unchecked"] += 1
         self.trips["with a night market"] += "night market" in kinds
-        assert list(message["buttons"]) == [says["again"], SAYS[language][2], NOT_US[language]], message["buttons"]
-        self.last["a station's half day", chat] = number
+        assert list(message["buttons"]) == [says["again"], SAYS[language][2]], message["buttons"]
         return name
 
     def check_climb(self, number: int, language: str, start: datetime) -> str:
@@ -842,47 +826,6 @@ class Proof:
     def used_up(self) -> bool:
         return self.google.asked >= FREE
 
-    def exclude_in_a_trip(self, person: int) -> None:
-        """A place of someone's last half day isn't for them. Only the buttons change."""
-        number, language = self.last["a station's half day", person], self.language[person]
-        gone = self.never["place"][person]
-        before = self.telegram.sent[number]
-        assert self.press(person, person, number, NOT_US) == ""
-        whole, first, *_, back = list(self.telegram.sent[number]["buttons"])
-        assert whole.startswith(WHOLE[language]) and first.startswith("🚫 ") and back == RETURN[language], (
-            whole,
-            first,
-        )
-        title = first.removeprefix("🚫 ")
-        for undo in (True, False):
-            assert self.press(person, person, number, first) == EXCLUDED[language].format(title)
-            assert GET_BACK[language] + title in self.telegram.sent[number]["buttons"]
-            if undo:
-                assert self.press(person, person, number, GET_BACK[language] + title) == INCLUDED[language].format(
-                    title
-                )
-        gone.add(next(p["name"] for p in self.places.values() if title in (p["name"], p["english"])))
-        station = whole.removeprefix(WHOLE[language])
-        assert self.press(person, person, number, whole) == EXCLUDED[language].format(station)
-        assert self.press(person, person, number, GET_BACK[language] + station) == INCLUDED[language].format(station)
-        assert self.press(person, person, number, back) == "" and self.telegram.sent[number] == before
-
-    def exclude_in_a_climb(self) -> int:
-        """The hike of a half day isn't for them, and then is again. Only that button changes, and it stays the
-        message of a half day. Gives how many it tried: none if it was too late in the day for a hike."""
-        tried = [(number, chat) for number, chat in self.climbed.items() if chat != GROUP][:1]  # it has excluded some
-        for number, chat in tried:
-            person = chat if chat > 0 else ANNA
-            language, before = self.language[person], self.telegram.sent[number]
-            hike = next(hike for name, hike in self.hikes.items() if before["text"].splitlines()[0].endswith(name))
-            title = hike["name" if language == "zh" else "english"]
-            assert self.press(chat, person, number, NOT_US) == EXCLUDED[language].format(title)
-            again, *_, undo = list(self.telegram.sent[number]["buttons"])
-            assert (again, undo) == (SAYS_OF_TRIPS[language]["again"], UNDO[language]), (again, undo)
-            assert self.press(chat, person, number, UNDO) == INCLUDED[language].format(title)
-            assert self.telegram.sent[number]["text"] == before["text"]
-        return len(tried)
-
     def check_the_park(self, name: str, line: str, html: str, language: str) -> None:
         """What the message says about the park's notices, which the bot can't read in a STORM."""
         nobody, unread, unnamed = SAYS_OF_THE_PARK[language]
@@ -919,128 +862,19 @@ class Proof:
             seen.update(self.names(number))
         assert set(seen.values()) == {1} and len(seen) == len(self.stations[station]["walks"]), (station, seen)
 
-    def name_of(self, number: int) -> str:
-        """The Chinese name in the message's title: it comes last, or alone."""
-        name: str = self.telegram.sent[number]["text"].splitlines()[0].rsplit(" ", 1)[-1]
-        return name
-
-    def left(self, station: str, chat: int) -> list[dict[str, Any]]:
-        """The station's places that the chat didn't exclude."""
-        places = [self.places[id] for id, _ in self.stations[station]["walks"]]
-        return [place for place in places if place["name"] not in self.never["place"][chat]]
-
-    def worth_a_trip(self, station: str, chat: int) -> bool:
-        """Whether what the chat didn't exclude there is one great place, or two good ones."""
-        stars = [place["stars"] for place in self.left(station, chat)]
-        return 3 in stars or stars.count(2) >= 2
-
-    def press(self, chat: int, person: int, number: int, button: str | dict[str, str]) -> str:
-        """Taps a button, in the language of whoever tapped before, and waits until the message is another. Gives what
-        the bot said to whoever tapped."""
-        before = self.telegram.sent[number]
-        if isinstance(button, dict):
-            button = next(said for said in button.values() if said in before["buttons"])
-        tap = self.telegram.tap(chat, person, number, before["buttons"][button]["callback_data"])
-        self.telegram.wait(f"the tap on {button}", lambda: self.telegram.sent[number] is not before)
-        return self.telegram.answered[tap]
-
-    def exclude(self) -> dict[str, int]:
-        """In the group, Anna and Ben say what isn't for them: eight stations, ten places and five hikes. From here on,
-        check and check_hike see to it that none comes to the group again. Gives the stations' messages."""
-        mine = [(n, message) for n, message in self.telegram.sent.items() if message["chat"] == GROUP]
-        drawn = {self.name_of(n): n for n, m in mine if m["text"].startswith("🚇")}
-        hiked = {name: n for n, m in mine for name in self.hikes if m["text"].splitlines()[0].endswith(f"⛰️ {name}")}
-        names = iter(drawn)
-        for i in range(10):  # where a place is left after it, though some are near two of these stations
-            name = next(name for name in names if len(self.left(name, GROUP)) > 1)
-            self.exclude_a_place(GROUP, (ANNA, BEN)[i % 2], drawn[name])
-        eight = [name for name, _ in zip(names, range(8), strict=False)]
-        for i, name in enumerate(eight):
-            person = (ANNA, BEN)[i % 2]
-            language, number = self.language[person], drawn[name]
-            title = name if language == "zh" else self.stations[name]["english"]
-            assert self.press(GROUP, person, number, NOT_US) == ""
-            assert self.press(GROUP, person, number, WHOLE[language] + title) == EXCLUDED[language].format(title)
-            assert list(self.telegram.sent[number]["buttons"])[-1] == UNDO[language]
-            self.never["station"][GROUP].add(name)
-        for i, name in enumerate(list(hiked)[:5]):
-            person = (ANNA, BEN)[i % 2]
-            language, number = self.language[person], hiked[name]
-            title, text = name if language == "zh" else self.hikes[name]["english"], self.telegram.sent[number]["text"]
-            assert self.press(GROUP, person, number, NOT_US) == EXCLUDED[language].format(title)
-            assert self.press(GROUP, person, number, UNDO) == INCLUDED[language].format(title)
-            assert self.press(GROUP, person, number, NOT_US) == EXCLUDED[language].format(title)
-            assert list(self.telegram.sent[number]["buttons"])[-1] == UNDO[language]
-            assert self.telegram.sent[number]["text"] == text
-            self.never["hike"][GROUP].add(name)
-
-        # A station with one place, in whichever chat drew it: without the place, nothing is left. Not in Ben's, whose
-        # last half day may be there, and exclude_in_a_trip needs the place.
-        chat, number = next(
-            (m["chat"], n)
-            for n, m in self.telegram.sent.items()
-            if m["text"].startswith("🚇") and m["chat"] not in (GROUP, BEN)
-            if len(self.stations[self.name_of(n)]["walks"]) == 1
-        )
-        self.exclude_a_place(chat, ANNA if chat < 0 else chat, number)
-        assert (len(eight), len(self.never["place"][GROUP]), len(self.never["hike"][GROUP])) == (8, 10, 5)
-        return {name: drawn[name] for name in eight}
-
-    def exclude_a_place(self, chat: int, person: int, number: int) -> None:
-        """The first one in the message. It's gone at once, comes back with the undo, and goes again."""
-        language, gone = self.language[person], self.never["place"][chat]
-        assert self.press(chat, person, number, NOT_US) == ""
-        whole, first, *others, back = list(self.telegram.sent[number]["buttons"])
-        assert whole.startswith(WHOLE[language]) and back == RETURN[language], (whole, back)
-        shown = [button for button in [first, *others] if button.startswith("🚫 ")]
-        gone_here = {button.removeprefix(GET_BACK[language]) for button in others if button not in shown}
-        assert first in shown and 1 <= len(shown) <= 3, others
-        near = [self.places[id] for id, _ in self.stations[self.name_of(number)]["walks"]]
-        assert gone_here == {p["name" if language == "zh" else "english"] for p in near if p["name"] in gone}, gone_here
-        assert self.press(chat, person, number, back) == ""
-        station, text = self.check(number, language), self.telegram.sent[number]["text"]
-        left = self.left(station, chat)
-        title = first.removeprefix("🚫 ")
-        name = next(place["name"] for place in left if title in (place["name"], place["english"]))
-        undo, worth = GET_BACK[language] + title, self.worth_a_trip(station, chat)
-
-        for again in (True, False):
-            self.press(chat, person, number, NOT_US)
-            data = self.telegram.sent[number]["buttons"][first]["callback_data"]
-            said = self.press(chat, person, number, first)
-            gone.add(name)
-            too = EXCLUDED_TOO[language] if worth and not self.worth_a_trip(station, chat) else ""
-            assert said == EXCLUDED[language].format(title) + too, said
-            if len(left) > 1:
-                assert self.check(number, language, [undo]) == station
-            else:
-                assert "<a " not in self.telegram.sent[number]["html"] and undo in self.telegram.sent[number]["buttons"]
-            if again:
-                assert self.press(chat, person, number, undo) == INCLUDED[language].format(title)
-                gone.remove(name)
-                assert self.check(number, language) == station and self.telegram.sent[number]["text"] == text
-        after = self.telegram.sent[number]
-        self.taps(chat, person, number, [data])  # somebody else tapped it too: nothing more happens
-        assert self.telegram.sent[number] is after
-        self.press(chat, person, number, NOT_US)  # it can still be undone later on
-        assert undo in self.telegram.sent[number]["buttons"]
-        self.press(chat, person, number, RETURN[language])
-
-    def taps(self, chat: int, person: int, number: int, all_data: list[str]) -> None:
-        """One after the other, whether or not the message has such a button. Then a last one, so that it's done."""
-        taps = [self.telegram.tap(chat, person, number, data) for data in all_data]
-        self.telegram.wait("the answers", lambda: all(tap in self.telegram.answered for tap in taps))
-        self.ask(chat, person, "/start")
-
-    def exclude_everything(self, person: int) -> None:
-        """Someone wants nothing at all. The bot says why it draws nothing, and takes it all back."""
-        old = next(n for n, message in self.telegram.sent.items() if message["chat"] == person)
-        ideas = [f"s:{station['codes'][0]}:0:0" for station in self.stations.values()]
-        ideas += [f"h:{hike['id']}" for hike in self.hikes.values()]
-        self.taps(person, person, old, [f"x:{idea}" for idea in ideas])
-        for command in ("/draw", "/hike"):
-            assert self.ask(person, person, command)["text"].startswith("現在能抽的，都是你們說不適合的")
-        self.taps(person, person, old, [f"u:{idea}" for idea in ideas])
+    def old_buttons(self) -> int:
+        """Anna and Ben tap each kind of button that is gone, on an old message. The bot says so, and nothing else
+        happens. Gives how many messages came of it: a last one for each of them, so that all is done by then."""
+        for person in (ANNA, BEN):
+            number = self.a_long_one(person)
+            before = self.telegram.sent[number]
+            taps = [self.telegram.tap(person, person, number, data) for data in OLD_BUTTONS]
+            self.telegram.wait("the answers", lambda all_=taps: all(tap in self.telegram.answered for tap in all_))  # type: ignore[misc]
+            self.ask(person, person, "/start")
+            said = {self.telegram.answered[tap] for tap in taps}
+            assert len(said) == 1 and said.pop().startswith(NO_LONGER[self.language[person]]), said
+            assert self.telegram.sent[number] is before, "a button that is gone changed the message"
+        return 2
 
     def a_long_one(self, chat: int) -> int:
         """The chat's newest draw that has more places than fit in one message."""
@@ -1064,7 +898,7 @@ class Proof:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
-        buttons += ["h", "x:h:hushan", "u:h:hushan", "x:s:R28:0:0", "t", "tx:R28:379000000A_000002:R28"]
+        buttons += ["h", "t", *OLD_BUTTONS]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -1104,12 +938,7 @@ class Proof:
         self.google.down = False
         by_google, googles_share = dict(self.trips), self.google.asked
         assert googles_share < FREE, googles_share
-        sent = len(telegram.sent)
-        excluded = self.exclude()
-        self.exclude_everything(CARO)
-        self.exclude_in_a_trip(BEN)
-        climbs_excluded = self.exclude_in_a_climb()
-        asked = len(telegram.sent) - sent
+        asked = self.old_buttons()
         for person, words in ((ANNA, f"🎲 大台北 {self.of} 個"), (BEN, f"🎲 Greater Taipei has {self.of}")):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
@@ -1126,11 +955,7 @@ class Proof:
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
         self.draws(DRAWS // 2 - 2 * len(ALLOWED))  # which also checks that Ben's Chinese and the last ones are kept
         half += time.monotonic() - started
-        back = next(iter(excluded))
-        said = self.press(GROUP, ANNA, excluded[back], UNDO)
-        assert said == INCLUDED["zh"].format(back), said
-        self.never["station"][GROUP].remove(back)
-        assert self.check(excluded[back], "zh") == back
+        asked += self.old_buttons()  # Ben's Telegram is English, but he chose Chinese by now
         others = self.strangers()  # with five more draws
         self.draws(TRIPS // 2, "/trip")
         assert self.google.asked == FREE, self.google.asked
@@ -1157,7 +982,7 @@ class Proof:
         )
         without = HIKES // len(ALLOWED) + list(self.climbed.values()).count(NO_PICTURES)
         assert (self.maps["none"], self.maps["lost"]) == (without, 1), self.maps
-        assert sum(self.climbs.values()) == climbs and climbs_excluded == bool(climbs), (self.climbs, climbs_excluded)
+        assert sum(self.climbs.values()) == climbs, (self.climbs, climbs)
         hour = datetime.now(
             TAIPEI
         ).hour  # from two until five it's too late for a hike today, and too soon for tomorrow's
@@ -1199,8 +1024,7 @@ class Proof:
             f"{len(park)} open hikes came up, and each message said so",
         )
         report(
-            "Not for us",
-            "8 stations, 12 places and 5 hikes: gone from that chat only, also after the restarts, until the undo",
+            "Gone buttons", "🚫 不適合我們 and what came after it, on old messages: each tap is told so, and no more"
         )
         report(
             f"{TRIPS} half days",

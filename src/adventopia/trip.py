@@ -3,7 +3,7 @@ to eat after it. It names only what won't wait: when a place closes or opens, th
 
 import asyncio
 import random
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
@@ -104,23 +104,16 @@ def visit(kind: str, hours: Hours | None, start: datetime, end: datetime | None 
     return None
 
 
-async def trip(
-    stations: Iterable[Station],
-    recent: Sequence[str],
-    now: datetime,
-    google: Google | None,
-    never: Collection[str] = (),
-    without: Collection[str] = (),
-) -> Trip | None:
+async def trip(stations: Iterable[Station], recent: Sequence[str], now: datetime, google: Google | None) -> Trip | None:
     """A half day at a station that isn't one of the chat's recent ones, as draw.station has it. Without Google it still
-    comes, and nobody knows the hours. None if nothing is open at a few stations, or if the chat wants none of them."""
+    comes, and nobody knows the hours. None if nothing is open at a few stations."""
     start = setting_off(now)
-    left = [one for one in stations if _enough([place for place, _ in _possible(one, start, without)])]
+    left = [one for one in stations if _enough([place for place, _ in _possible(one, start)])]
     for _ in range(STATIONS):
-        if (station := draw.station(left, recent, never, without)) is None:
+        if (station := draw.station(left, recent)) is None:
             return None
         left.remove(station)
-        walks = _possible(station, start, without)
+        walks = _possible(station, start)
         random.shuffle(walks)
         walks.sort(key=lambda walk: walk[0].stars, reverse=True)  # the great ones first
         sights, google = await _open(walks[:ASKED], start, google)
@@ -151,9 +144,9 @@ async def climb(
     return Climb(outing, await _meal(outing.hike.end.at, down, end, google))
 
 
-def _possible(station: Station, start: datetime, without: Collection[str]) -> list[tuple[Place, int]]:
+def _possible(station: Station, start: datetime) -> list[tuple[Place, int]]:
     """Its places that make sense at that time of the day, as far as one can say without Google."""
-    return [walk for walk in station.walks if walk[0].id not in without and visit(walk[0].kind, None, start)]
+    return [walk for walk in station.walks if visit(walk[0].kind, None, start)]
 
 
 def _enough(places: Sequence[Place]) -> bool:

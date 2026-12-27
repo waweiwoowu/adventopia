@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
-from adventopia.store import HIKE, PLACE, STATION, Store
+from adventopia.store import Store
 
 
 def test_each_chat_has_its_own_last_stations(tmp_path: Path) -> None:
@@ -25,39 +25,29 @@ def test_and_its_own_last_hikes(tmp_path: Path) -> None:
     assert (store.recent_hikes(7), store.recent_hikes(8), store.recent(-100)) == (["maokong"], [], [])
 
 
-def test_a_database_from_before_the_hikes_still_works(tmp_path: Path) -> None:
+def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp_path: Path) -> None:
     db = sqlite3.connect(tmp_path / "db")
-    db.executescript(
+    db.executescript(  # one from before the hikes, and one from when a chat could say what isn't for it
         "CREATE TABLE drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, station TEXT NOT NULL);"
         "CREATE TABLE person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);"
+        "CREATE TABLE excluded (chat INTEGER, kind TEXT, idea TEXT, PRIMARY KEY (chat, kind, idea)) WITHOUT ROWID;"
         "INSERT INTO drawn (chat, station) VALUES (7, 'BL01');"
+        "INSERT INTO excluded (chat, kind, idea) VALUES (7, 's', 'BL02');"
     )
     db.close()
     store = Store(tmp_path / "db")
     store.drew_hike(7, "maokong")
-    store.exclude(7, STATION, "BL01")
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
-    assert store.excluded(7, STATION) == {"BL01"}
-
-
-def test_what_a_chat_excludes_is_only_its_own_until_it_takes_it_back(tmp_path: Path) -> None:
-    store = Store(tmp_path / "db")
-    for _ in range(2):  # two people tap at once
-        store.exclude(-100, PLACE, "Q1")
-    store.exclude(-100, PLACE, "Q2")
-    store.exclude(-100, STATION, "Q1")
-    assert store.excluded(-100, PLACE) == {"Q1", "Q2"} and store.excluded(-100, STATION) == {"Q1"}
-    assert store.excluded(-100, HIKE) == store.excluded(7, PLACE) == frozenset()
-    store.include(-100, PLACE, "Q1")
-    store.include(-100, PLACE, "Q1")
-    assert store.excluded(-100, PLACE) == {"Q2"} and store.excluded(-100, STATION) == {"Q1"}
+    store.close()
+    db = sqlite3.connect(tmp_path / "db")
+    assert db.execute("SELECT * FROM excluded").fetchall() == [(7, "s", "BL02")]
+    db.close()
 
 
 def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     store = Store(tmp_path / "db")
     store.drew(7, "BL01")
     store.drew_hike(7, "maokong")
-    store.exclude(7, HIKE, "hushan")
     store.speaks(7, "en")
     store.speaks(7, "zh")
     store.sent(b"a map", "file-1")
@@ -65,7 +55,6 @@ def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     store.close()
     store = Store(tmp_path / "db")
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
-    assert store.excluded(7, HIKE) == {"hushan"}
     assert (store.language(7), store.language(8)) == ("zh", None)
     assert (store.file(b"a map"), store.file(b"the map, drawn again")) == ("file-2", None)
 
@@ -89,4 +78,4 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
     others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
-    assert columns == {**ideas, **others, "excluded": ["chat", "kind", "idea"], "person": ["id", "language"]}
+    assert columns == {**ideas, **others, "person": ["id", "language"]}
