@@ -574,14 +574,14 @@ SAYS = {  # in Chinese, and in English
 }
 SAYS_OF_HIKES = {
     "zh": (["🎲 再抽一座山", "🗺 看路線", "🚇 怎麼去"], "步道是否開放沒有查", ("今天 ", "明天 ")),
-    "en": (["🎲 Another hike", "🗺 The route", "🚇 Getting there"], "Nobody checked whether", ("Today, ", "tomorrow, ")),
+    "en": (["🎲 Another hike", "🗺 The route", "🚇 Getting there"], "Nobody checked if", ("Today, ", "tomorrow, ")),
 }
 SAYS_OF_THE_PARK = {
     "zh": ("有一段在陽明山國家公園，也請看園方的公告", "（我現在讀不到）。", "（近半年的沒提到這些步道）。"),
     "en": (
         "Part of it is in Yangmingshan National Park: look at the park's notices too",
         " (I can't read them right now).",
-        " (those of the last six months don't mention these trails).",
+        " (none of the last six months mentions it).",
     ),
 }
 SAYS_OF_THE_HILL = {
@@ -633,7 +633,7 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
         "with a hike": "⛰️ Half a day at ",
         "after": "🍜 After the hike: ",
         "eat at": "something to eat near {}",
-        "last": "the last one leaves its terminal at {}",
+        "last": "the last leaves its terminal at {}",
     },
 }
 SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h)

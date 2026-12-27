@@ -129,17 +129,17 @@ def test_a_hike_in_english_by_bus_in_the_park_on_another_day() -> None:
         "",
         "📅 It's too late to be down before dark today, so it's for tomorrow, Tuesday 3 November",
         "🕘 Start walking by 07:10, to be down by 09:00: after that, rain is likely",
-        "🌧 Chance of rain 06–09 10% · 09–12 80% · 12–15 80% · 15–18 10% (look at the forecast again that day)",
+        "🌧 Chance of rain 06–09 10% · 09–12 80% · 12–15 80% · 15–18 10% (look again that day)",
         "",
         "Go: 🔴 Jiantan 劍潭 R15 → 🚌 R5 紅5, 260 Shuttle 260區 → Yangmingshan Bus Terminal 陽明山總站 "
         "· about every 5 min",
         "Walk: Hengling Old Trail 橫嶺古道 → Hongtan Shrine 紅檀 → Banling Trail 半嶺步道 → Langan Bridge Fude Temple "
         "欄杆橋頭福德宮",
         "Back: Xingyi Road Hot Springs 行義路溫泉區 → 🚌 508 Shuttle 508區 → 🔴 Shipai 石牌 R19 · about every 5 min "
-        "· the last one leaves its terminal at 21:45",
+        "· the last leaves its terminal at 21:45",
         "3.9 km · 110 m up · about 1 h 50 min with breaks",
         "",
-        "📋 Nobody checked whether the trail is open: before you go, look at Taipei's notices (I can't read them right "
+        "📋 Nobody checked if the trail is open: before you go, look at Taipei's notices (I can't read them right "
         "now).",
         "Part of it is in Yangmingshan National Park: look at the park's notices too (I can't read them right now).",
     ]
@@ -261,7 +261,7 @@ def test_a_note_and_an_older_notice() -> None:
             ("有一段在陽明山國家公園，也請看園方的公告", "（近半年的沒提到這些步道）。"),
             (
                 "Part of it is in Yangmingshan National Park: look at the park's notices too",
-                " (those of the last six months don't mention these trails).",
+                " (none of the last six months mentions it).",
             ),
         ),
         (
@@ -269,7 +269,7 @@ def test_a_note_and_an_older_notice() -> None:
             "https://www.northguan-nsa.gov.tw/user/article.aspx?Lang=1&amp;SNo=03000118",
             "https://www.northguan-nsa.gov.tw/user/Article.aspx?Lang=1&amp;SNo=04009016",
             ("這裡是國家風景區，也請看管理處的公告", "（最近的沒說這裡封閉）。"),
-            ("It's in a national scenic area: look at its notices too", " (the latest don't say that it's closed)."),
+            ("It's in a national scenic area: look at its notices too", " (the latest don't say it's closed)."),
         ),
     ],
 )
@@ -318,7 +318,7 @@ def test_what_new_taipeis_list_says(closures: tuple[Closure, ...] | None, chines
         ("zh", "📋 步道是否開放沒有查，出發前請看新北市的步道封閉資訊", chinese),
         (
             "en",
-            "📋 Nobody checked whether the trail is open: before you go, look at New Taipei's list of closed trails",
+            "📋 Nobody checked if the trail is open: before you go, look at New Taipei's list of closed trails",
             english,
         ),
     ):
@@ -351,7 +351,7 @@ def test_a_warning_for_both_cities_is_told_once() -> None:
 def test_each_hike_fits_in_a_message_and_never_says_that_it_is_open() -> None:
     for hike in HIKES.hikes.values():
         found = outing_of(replace(hike, closed=None))
-        for language, unchecked in (("zh", "步道是否開放沒有查"), ("en", "Nobody checked whether the trail is open")):
+        for language, unchecked in (("zh", "步道是否開放沒有查"), ("en", "Nobody checked if the trail is open")):
             text = texts.hike(found, language)
             assert len(text) < 4096 and unchecked in text and hike.name in text
             assert ("ymsnp.gov.tw" in text) == bool(hike.park)
@@ -360,6 +360,14 @@ def test_each_hike_fits_in_a_message_and_never_says_that_it_is_open() -> None:
             assert ("newtaipei.travel" in text) == (NEW_TAIPEI in hike.cities)
             for stop in hike.via:
                 assert not stop.name or f"query={stop.at[0]}%2C{stop.at[1]}" in text, stop.name
+
+
+def test_each_hike_fits_under_its_map_in_the_evening_too() -> None:
+    """Then it also says why it's for tomorrow."""
+    for hike in HIKES.hikes.values():
+        found = outing_of(replace(hike, closed=None), hour=19)
+        for language in ("zh", "en"):
+            assert texts.fits_under_a_picture(texts.hike(found, language)), hike.name
 
 
 def test_only_a_long_text_goes_after_the_map() -> None:
@@ -372,8 +380,8 @@ def test_only_a_long_text_goes_after_the_map() -> None:
         assert texts.fits_under_a_picture(texts.hike(long, "zh")), hike.name
 
 
-def outing_of(hike: Hike) -> Outing:
-    found = draw.hike([hike], [], MONDAY.replace(hour=5), News(forecast(), (), (), (), (), ()))
+def outing_of(hike: Hike, hour: int = 5) -> Outing:
+    found = draw.hike([hike], [], MONDAY.replace(hour=hour), News(forecast(), (), (), (), (), ()))
     assert found is not None
     return found
 
