@@ -139,15 +139,17 @@ def test_no_hike_in_storms_or_when_nobody_knows() -> None:
     assert outings(replace(known, forecast=None)) == outings(replace(known, alerts=None)) == {}
 
 
-def test_a_warning_that_does_not_rule_it_out_is_told() -> None:
-    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1), TAIPEI_CITY)
-    later = Alert("濃霧特報", MONDAY + timedelta(days=2), MONDAY + timedelta(days=3), TAIPEI_CITY)
+@pytest.mark.parametrize("city", (TAIPEI_CITY, NEW_TAIPEI))
+def test_a_warning_that_does_not_rule_it_out_is_told(city: str) -> None:
+    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=1), city)
+    later = Alert("濃霧特報", MONDAY + timedelta(days=2), MONDAY + timedelta(days=3), city)
+    windy = {hike.id for hike in HIKES.values() if city in hike.cities}
     found = outings(news((), (), wind, later))
-    assert found.keys() == OPEN - ROCKY
-    for id, outing in found.items():  # it blows only in Taipei
-        assert outing.alerts == ((wind,) if TAIPEI_CITY in HIKES[id].cities else ()), id
-    found = outings(news((), (), wind), OPEN - ROCKY)
-    assert found.keys() == ROCKY  # none of them today or tomorrow
+    assert found.keys() == OPEN - (ROCKY & windy)
+    for id, outing in found.items():
+        assert outing.alerts == ((wind,) if id in windy else ()), id
+    found = outings(news((), (), wind), OPEN - (ROCKY & windy))
+    assert found.keys() == ROCKY & windy  # none of them today or tomorrow
     assert {outing.skipped for outing in found.values()} == {(WARNING, WARNING)}
 
 

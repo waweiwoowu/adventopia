@@ -19,7 +19,7 @@ A Telegram bot in Docker that draws a station:
 
 `/hike` draws a 郊山 in Taipei or New Taipei, for the first of three days that will do:
 
-- **36 hikes,** made of 63 of Taipei's 154 trails (data.gov.tw 145689) and 15 of New Taipei's (in 7777), from one metro
+- **37 hikes,** made of 63 of Taipei's 154 trails (data.gov.tw 145689) and 16 of New Taipei's (in 7777), from one metro
   station or bus stop to another.
 - **When:** the chance of rain, and the latest start to be down half an hour before sunset. No hike in thunder or under
   a heavy rain warning, or if nobody knows.
@@ -48,7 +48,7 @@ A Telegram bot in Docker that draws a station:
 - **Or type it:** its name in Chinese or English, its number, or a part of the name. In a private chat that is all, and
   in a group it comes after `/mrt` or as a reply to the bot. If it isn't clear which station it is, the bot asks.
 - **The same message as from `/draw`,** with two more buttons: 🧭 half a day and ⛰️ a hike.
-- **Every station has both:** 88 of the 155 have half a day of their own, and 33 a hike. The others give the nearest,
+- **Every station has both:** 88 of the 155 have half a day of their own, and 35 a hike. The others give the nearest,
   and say how many stops and changes it is.
 - **Nearest** counts the stops, the changes and the bus up the hill. 再遠一點 gives the next nearest.
 - **The same rules for weather, daylight and notices.** If a nearer one is out, it says which and why.

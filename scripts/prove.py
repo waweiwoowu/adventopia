@@ -314,7 +314,8 @@ TAIPEI = timezone(timedelta(hours=8))
 TAIPEI_CITY, NEW_TAIPEI = "臺北市", "新北市"
 FINE, STORM, HALF, TYPHOON, DOWN = "fine", "storm", "half", "typhoon", "down"
 WORST = "臺北市中山區"  # where a storm stays all the days: the hikes there must not come up
-WIND = "陸上強風特報"  # for New Taipei only: each of its hikes says so, and Taipei's over rocks still come up
+# For New Taipei only, and not in a STORM. Its hikes say so, but one with ropes must not come up. Taipei's still do.
+WIND = "陸上強風特報"
 NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
 OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
 PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, whose words for a hike are others
@@ -360,7 +361,7 @@ class Outdoors:
             until = {"startTime": midnight.isoformat(), "endTime": (midnight + timedelta(days=4)).isoformat()}
             typhoon = {"info": {"phenomena": "陸上颱風", "significance": "警報"}, "validTime": until}
             wind = {"info": {"phenomena": WIND[:-2], "significance": WIND[-2:]}, "validTime": until}
-            here = {TAIPEI_CITY: None, NEW_TAIPEI: {"hazards": wind}}
+            here = {TAIPEI_CITY: None, NEW_TAIPEI: None if self.sky == STORM else {"hazards": wind}}
             if self.sky == TYPHOON:
                 here = {city: {"hazards": typhoon} for city in here}
             places = [{"locationName": city, "hazardConditions": hazards} for city, hazards in here.items()]
@@ -732,6 +733,7 @@ class Proof:
         assert sorted(self.listed.values()) == sorted([SHUT_THERE, ENDING, ENDED, BESIDE]), self.listed
         self.shut_there = {name for name, line in self.listed.items() if line == SHUT_THERE}
         self.flooded = {hike["name"] for hike in hikes if WORST in hike["districts"]}
+        self.roped = {hike["name"] for hike in hikes if hike["note"]} & self.over_there
         self.own = {  # by station, the hikes that begin or end there
             name: {hike["name"] for hike in hikes if station["codes"] in (hike["start"]["codes"], hike["end"]["codes"])}
             for name, station in self.stations.items()
@@ -840,7 +842,9 @@ class Proof:
         assert name not in self.named, f"{name} is in a new notice"
         assert self.outdoors.sky != STORM or name not in self.flooded, f"{name} is in a storm on all the days"
         assert self.outdoors.sky != HALF or name not in self.over_there, f"nobody knows the weather of {name}"
-        assert (WIND in message["text"]) == (name in self.over_there), message["text"]
+        windy = set() if self.outdoors.sky == STORM else self.over_there
+        assert (WIND in message["text"]) == (name in windy), message["text"]
+        assert name not in windy & self.roped, f"{name} has ropes, and there is a warning"
         trail = next(line for line in lines if line.startswith("📋"))
         assert unchecked in trail and (OLD_NOTICE in trail) == (name == "虎山"), trail
         if hike["park"]:
@@ -1254,7 +1258,7 @@ class Proof:
             "closed": self.shut if storm else self.shut | self.shut_there,
             "noticed": self.named | (self.on_the_hill if storm else self.named_by_the_park),
             "unread": self.over_there if self.outdoors.sky == HALF else set(),
-            "weather": self.flooded if storm else set(),
+            "weather": {STORM: self.flooded, FINE: self.roped}.get(self.outdoors.sky, set()),
         }
 
     def key(self, station: str) -> str:
@@ -1469,7 +1473,7 @@ class Proof:
         open_ = self.hikes.keys() - self.shut - self.named
         dry = open_ - self.flooded - self.on_the_hill
         assert in_the_storm == dry, f"never drawn: {dry - in_the_storm}"
-        told = open_ - self.named_by_the_park - self.shut_there
+        told = open_ - self.named_by_the_park - self.shut_there - self.roped
         assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(told)}, round_
         assert self.seen_on_the_list.keys() == self.listed.keys() - self.shut_there, self.seen_on_the_list
         assert len(self.half_days) - 12 <= round_["half days"] <= len(self.half_days), round_  # a few need daylight
@@ -1502,7 +1506,8 @@ class Proof:
         report(
             "In one city",
             f"without New Taipei's forecast {BLIND} hikes, on {in_taipei} in Taipei, and none that goes over there; a "
-            f"wind warning for New Taipei was on each of its {len(self.over_there)} hikes, and on no other",
+            f"wind warning for New Taipei was on each of its hikes, on no other, and never on {'、'.join(self.roped)}, "
+            "which has ropes and came up only without one",
         )
         report("In a typhoon", "no hike, and none while no forecast can be read; stations still come up")
         report(
@@ -1571,7 +1576,7 @@ class Proof:
         report(
             "Passed over",
             f"a nearer hike that is closed {self.passed['closed']} times, one in a new notice "
-            f"{self.passed['noticed']}, one in thunder {self.passed['weather']}, one without a forecast "
+            f"{self.passed['noticed']}, one in thunder or wind {self.passed['weather']}, one without a forecast "
             f"{self.passed['unread']}, and a station with nothing at that hour {self.passed['not then']}: each message "
             "said which, and why",
         )
