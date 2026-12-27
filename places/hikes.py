@@ -7,7 +7,7 @@ It says what only a person can say:
 - why it's worth it, and in the note what to know beforehand;
 - trails: the cities' numbers for them. Taipei's have up to three digits (data.gov.tw 145689). New Taipei's have six,
   the last ones of the trail's id in the tourism database (data.gov.tw 7777). Another office's trail has its whole id
-  there;
+  there. Of a trail without a number, only the map tells this script that it's closed;
 - districts: those it goes through besides its trails' own;
 - start and end: a metro station, or a ride such as "北投 > 小7 > 中正山登山口|Zhongzhengshan Trailhead", which at the
   end goes the other way. Lines that serve the same stop have a space between them;
