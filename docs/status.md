@@ -8,6 +8,5 @@ every month, GitHub makes the data again, and opens a pull request if that chang
 
 **Next:**
 
-- **Frozen food isn't a meal:** Google calls 阿琴水餃 a restaurant, but its name says that it sells frozen dumplings.
 - **Later, opening hours:** Google's key is off, on staging too, so 半日遊 says that nobody checked them. Production needs a
   key with a billing account, since the demo key is only for tests.
