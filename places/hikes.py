@@ -6,7 +6,8 @@ Most of the cities' trails are too short to go out for. So each row of places/hi
 It says what only a person can say:
 - why it's worth it, and in the note what to know beforehand;
 - trails: the cities' numbers for them. Taipei's have up to three digits (data.gov.tw 145689). New Taipei's have six,
-  the last ones of the trail's id in the tourism database (data.gov.tw 7777);
+  the last ones of the trail's id in the tourism database (data.gov.tw 7777). Another office's trail has its whole id
+  there;
 - districts: those it goes through besides its trails' own;
 - start and end: a metro station, or a ride such as "北投 > 小7 > 中正山登山口|Zhongzhengshan Trailhead", which at the
   end goes the other way. Lines that serve the same stop have a space between them;
@@ -16,17 +17,19 @@ It says what only a person can say:
 - notices: the words by which Taipei's notices would name it;
 - park: if it enters Yangmingshan National Park, the words by which the park's own notices would name it. They look
   through all of the park's text, where 竹子湖 is also a museum and an address, and 半嶺 a bus stop;
+- scenic: the same for the North Coast and Guanyinshan National Scenic Area, if it's in there;
 - closures: the words by which New Taipei's list of closed trails would name it, in the hike's districts;
 - still_open: the words by which such a line says that the hike's own part is open all the same.
 
 The rest is measured: the way and its length by OSRM, on the map of places/build.py; the climb on the Interior
 Ministry's terrain model; the time by DIN 33466, from stop to stop with ten minutes' rest an hour; and how often the
-buses come, and when the last one home sets off, by Taipei's timetable.
+buses come, and when the last one home sets off, by the two cities' timetables.
 
-It writes nothing if a point is off the paths, if a bus doesn't make the ride all day and every day, if the tourism
-database marks a trail as closed, or if the map calls a part of the way closed or hard to find. The same goes for a rope
-or a climb on a hike without a note. With --unattended, as .github/workflows/data.yml runs it every month, it leaves
-that hike out instead, and says why in hikes.json. The hike comes back by itself once nothing is wrong with it.
+It writes nothing if a point is off the paths, if one of the lines doesn't make the ride every day or all of them stop
+before 19:00, if the tourism database marks a trail as closed, or if the map calls a part of the way closed or hard to
+find. The same goes for a rope or a climb on a hike without a note. With --unattended, as .github/workflows/data.yml
+runs it every month, it leaves that hike out instead, and says why in hikes.json. The hike comes back by itself once
+nothing is wrong with it.
 
 places/maps.py then draws a picture of each hike that changed.
 
@@ -78,16 +81,17 @@ TRAILS = (
     "https://data.taipei/api/dataset/b5726297-d172-4ba7-b5c4-31de38e184e1/resource/"
     "0d1d7db3-efc1-40d1-ad24-5a1a1f88e06b/download"
 )
-NEW_TAIPEI = re.compile(r"382000000A_(\d{6})")  # the city's own entries in the tourism database
+NEW_TAIPEI = "382000000A_"  # how the city's own entries in the tourism database begin
 # The edition of 2026 at data.gov.tw/dataset/178729, as it was on this day: "分幅_臺北市20MDEM(2026).zip" as it came,
 # and some of the sheets in "分幅_新北市20MDEM(2026).zip".
 TERRAIN = (ROOT / "places" / "terrain.zip", ROOT / "places" / "terrain-newtaipei.zip")
 TERRAIN_FROM = "2026-12-27"
-BUSES = "https://tcgbusfs.blob.core.windows.net/blobbus/{}.gz"
+BUSES = "https://tcgbusfs.blob.core.windows.net/{}/{}.gz"
+CITIES = ("blobbus", "ntpcbus")  # the folders there: Taipei's lines, and New Taipei's
 
 OFF = 40  # metres a point may be from the nearest path
 NEAR = 300  # metres from a metro station to a bus stop that counts as its own
-DAY = ("0700", "1900")  # when the buses are counted, and until when they must run
+DAY = ("0700", "1900")  # when the buses are counted, and until when there must be one home
 
 
 @dataclass
@@ -114,52 +118,56 @@ class End:
 # ---- The trails ----
 
 
-def trails(taipei: str, sights: Iterable[Sight]) -> dict[int, Trail]:
-    """Both cities', by number: Taipei's from its own list, New Taipei's from the tourism database's sights."""
-    found = {int(row["序號"]): Trail("臺北市" + row["行政區"]) for row in csv.DictReader(io.StringIO(taipei))}
-    for sight in sights:
-        if number := NEW_TAIPEI.fullmatch(sight.id):
-            found[int(number[1])] = Trail(sight.town, sight.closed)
-    return found
+def trails(taipei: str, sights: Iterable[Sight]) -> dict[str, Trail]:
+    """By the numbers that the table has: Taipei's from its own list, all others from the tourism database's sights."""
+    found = {row["序號"]: Trail("臺北市" + row["行政區"]) for row in csv.DictReader(io.StringIO(taipei))}
+    return found | {sight.id.removeprefix(NEW_TAIPEI): Trail(sight.town, sight.closed) for sight in sights}
 
 
 # ---- The buses ----
 
 
+type Variant = tuple[str, int]  # the city whose line it is, by its folder, and the number there
+
+
 class Buses:
-    """Taipei's lines. Most have variants, each with its own timetable, and some of those leave out a stop."""
+    """Both cities' lines. Most have variants, each with its own timetable, and some of those leave out a stop."""
 
     def __init__(self, fresh: bool) -> None:
+        self._variants: dict[str, dict[Variant, str]] = defaultdict(dict)  # a line's, with its English name
+        self._stops: dict[Variant, list[tuple[str, Point]]] = {}  # in order, out and back
+        # From, to, and the minutes between two of them, by the day of the week.
+        self._times: dict[tuple[Variant, str], list[tuple[str, str, float]]] = defaultdict(list)
+        for city in CITIES:
+            self._read(city, fresh)
+
+    def _read(self, city: str, fresh: bool) -> None:
         def rows(name: str) -> list[dict[str, Any]]:
-            path = download(BUSES.format(name), f"bus-{name}.gz", fresh)
+            path = download(BUSES.format(city, name), f"{city}-{name}.gz", fresh)
             found: list[dict[str, Any]] = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8-sig"))["BusInfo"]
             return found
 
-        self._variants: dict[str, dict[int, str]] = defaultdict(dict)  # a line's, with its English name
         for route in rows("GetRoute"):
-            self._variants[route["nameZh"]][route["pathAttributeId"]] = route["nameEn"]
+            self._variants[route["nameZh"]][city, route["pathAttributeId"]] = route["nameEn"]
         stops = {stop["Id"]: stop for stop in rows("GetStop")}
         paths: dict[int, list[tuple[int, int]]] = defaultdict(list)
         for step in rows("GetPathDetail"):
             if step["stopId"] in stops:
                 paths[step["pathAttributeId"]].append((step["sequenceNo"], step["stopId"]))
-        self._stops: dict[int, list[tuple[str, Point]]] = {  # a variant's, in order, out and back
-            variant: [
+        for variant, path in paths.items():
+            self._stops[city, variant] = [
                 (stops[id]["nameZh"], (float(stops[id]["latitude"]), float(stops[id]["longitude"])))
                 for _, id in sorted(path)
             ]
-            for variant, path in paths.items()
-        }
-        self._times: dict[tuple[int, str], list[tuple[str, str, float]]] = defaultdict(list)  # from, to, minutes apart
         for row in rows("GetTimeTable"):
             if row["DateType"] == "0":
                 time = row["DepartureTime"]
-                self._times[row["PathAttributeId"], row["DateValue"]].append((time, time, 0))
+                self._times[(city, row["PathAttributeId"]), row["DateValue"]].append((time, time, 0))
         for row in rows("GetSemiTimeTable"):
             if row["DateType"] == "0":
                 apart = (int(row["LowHeadway"]) + int(row["LongHeadway"])) / 2
                 times = (row["StartTime"], row["EndTime"], apart)
-                self._times[row["PathAttributeId"], row["DateValue"]].append(times)
+                self._times[(city, row["PathAttributeId"]), row["DateValue"]].append(times)
 
     def ride(
         self, lines: list[str], stop: str, station: Station, up: bool
@@ -174,15 +182,18 @@ class Buses:
             serves = [variant for variant in self._variants[line] if self._goes(variant, stop, station, up, places)]
             counts = [sum(self._departures(variant, str(day)) for variant in serves) for day in range(1, 8)]
             last = [max((self._last(variant, str(day)) for variant in serves), default="") for day in range(1, 8)]
-            if min(counts) < 1 or (min(last) < DAY[1] and not up):
-                raise SystemExit(f"{line} doesn't run between {station.name} and {stop} all day, every day")
+            if min(counts) < 1:
+                raise SystemExit(f"{line} doesn't run between {station.name} and {stop} every day")
             a_day = [total + count for total, count in zip(a_day, counts, strict=True)]
             lasts = [max(both) for both in zip(lasts, last, strict=True)]
             english = self._variants[line][serves[0]]
             names.append((line, re.sub(r"(?<=\d)(?=[A-Z][a-z])", " ", english)))
-        return places[0], names, max(5, 5 * round(720 / min(a_day) / 5)), f"{min(lasts)[:2]}:{min(lasts)[2:]}"
+        home = f"{min(lasts)[:2]}:{min(lasts)[2:]}"
+        if min(lasts) < DAY[1] and not up:
+            raise SystemExit(f"the last of {', '.join(lines)} home from {stop} is at {home} on some days")
+        return places[0], names, max(5, 5 * round(720 / min(a_day) / 5)), home
 
-    def _goes(self, variant: int, stop: str, station: Station, up: bool, places: list[Point]) -> bool:
+    def _goes(self, variant: Variant, stop: str, station: Station, up: bool, places: list[Point]) -> bool:
         """Whether it calls at the two in that order. Adds the stop's place."""
         order = self._stops.get(variant, [])
         if not up:
@@ -193,7 +204,7 @@ class Buses:
             places.append(order[there[0]][1])
         return bool(there)
 
-    def _departures(self, variant: int, day: str) -> float:
+    def _departures(self, variant: Variant, day: str) -> float:
         count = 0.0
         for start, end, apart in self._times[variant, day]:
             if apart:
@@ -203,7 +214,7 @@ class Buses:
                 count += DAY[0] <= start < DAY[1]
         return count
 
-    def _last(self, variant: int, day: str) -> str:
+    def _last(self, variant: Variant, day: str) -> str:
         return max((end for _, end, _ in self._times[variant, day]), default="")
 
 
@@ -375,7 +386,7 @@ def end(text: str, start: bool, near: Point, stations: dict[str, Station], buses
 class Sources:
     """Everything that a hike is measured with."""
 
-    trails: dict[int, Trail]  # by number
+    trails: dict[str, Trail]  # by number
     stations: dict[str, Station]
     buses: Buses
     terrain: Terrain
@@ -385,11 +396,11 @@ class Sources:
 
 def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Point]]:
     """The hike in a row of the table, and its line on the map. Stops with what is wrong with it, if anything is."""
-    numbers = [int(number) for number in row["trails"].split()]
+    numbers = row["trails"].split()
     if missing := set(numbers) - of.trails.keys():
-        raise SystemExit(f"neither city has a trail {', '.join(map(str, sorted(missing)))}")
+        raise SystemExit(f"there is no trail {', '.join(sorted(missing))}")
     if closed := [number for number in numbers if of.trails[number].closed]:
-        raise SystemExit(f"the tourism database marks {', '.join(map(str, closed))} as closed")
+        raise SystemExit(f"the tourism database marks {', '.join(closed)} as closed")
     via = points(row["via"])
     start = end(row["start"], True, via[0][2:], of.stations, of.buses)
     finish = end(row["end"], False, via[-1][2:], of.stations, of.buses)
@@ -422,6 +433,7 @@ def measure(row: dict[str, str], of: Sources) -> tuple[dict[str, Any], list[Poin
         **{key: row[key] for key in ("closed", "note", "note_english")},
         "notices": row["notices"].split(),
         "park": row["park"].split(),
+        "scenic": row["scenic"].split(),
         "closures": row["closures"].split(),
         "still_open": row["still_open"].split(),
     }
@@ -460,7 +472,7 @@ def main() -> None:
         {
             "made": f"{date.today()}",
             "licence": "ODbL-1.0",
-            "sources": sources(map_made[:10], tourism_made[:10], (CACHE / "trails.csv").stat().st_mtime),
+            "sources": sources(map_made[:10], tourism_made[:10]),
             "hikes": hikes,
             "left_out": left_out,
         },
@@ -468,16 +480,19 @@ def main() -> None:
     print(f"{OUTPUT.relative_to(ROOT)}: {len(hikes)} hikes")
 
 
-def sources(map_made: str, tourism_made: str, downloaded: float) -> list[dict[str, str]]:
+def sources(map_made: str, tourism_made: str) -> list[dict[str, str]]:
     licence = "政府資料開放授權條款-第1版"
-    then = f"{date.fromtimestamp(downloaded)}"
+
+    def downloaded(name: str) -> str:
+        return f"{date.fromtimestamp((CACHE / name).stat().st_mtime)}"
+
     return [
         {
             "name": "臺北市政府工務局大地工程處",
             "english": "Taipei's Geotechnical Engineering Office",
             "url": "https://data.gov.tw/dataset/145689",
             "licence": licence,
-            "date": then,
+            "date": downloaded("trails.csv"),
         },
         {
             "name": "交通部觀光署 觀光資訊資料庫",
@@ -491,7 +506,14 @@ def sources(map_made: str, tourism_made: str, downloaded: float) -> list[dict[st
             "english": "Taipei's Public Transportation Office",
             "url": "https://data.gov.tw/dataset/129028",
             "licence": licence,
-            "date": then,
+            "date": downloaded("blobbus-GetTimeTable.gz"),
+        },
+        {
+            "name": "臺北市公共運輸處 新北市預定班表",
+            "english": "Taipei's Public Transportation Office, New Taipei's timetables",
+            "url": "https://data.gov.tw/dataset/129020",
+            "licence": licence,
+            "date": downloaded("ntpcbus-GetTimeTable.gz"),
         },
         {
             "name": "內政部地政司",

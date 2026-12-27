@@ -32,7 +32,7 @@ from tests.weather import MONDAY, forecast  # 9:00 on 2 November 2026; the sun s
 
 ALL = {station.key: station for station in load().worth}
 HIKES = load_hikes().hikes
-FINE = News(forecast(), (), (), (), ())
+FINE = News(forecast(), (), (), (), (), ())
 LINK = "https://maps.google.com/?cid=1"
 
 
@@ -260,10 +260,10 @@ def test_a_station_does_as_well_as_a_wet_hike_or_a_recent_one() -> None:
     assert up("hushan", recent=["hushan"]) is None
     assert up("nangangshan") is None  # nearly four hours
     for news in (
-        News(forecast(rain=range(0, 96, 3)), (), (), (), ()),
-        News(forecast(rain=range(24)), (), (), (), ()),  # tomorrow would do, but the half day is today
-        News(forecast(storm=[9]), (), (), (), ()),
-        News(None, (), (), (), ()),
+        News(forecast(rain=range(0, 96, 3)), (), (), (), (), ()),
+        News(forecast(rain=range(24)), (), (), (), (), ()),  # tomorrow would do, but the half day is today
+        News(forecast(storm=[9]), (), (), (), (), ()),
+        News(None, (), (), (), (), ()),
     ):
         assert up(news=news) is None
 
@@ -285,10 +285,10 @@ def test_the_meal_is_after_the_hike_and_before_the_last_bus_home() -> None:
 
 def test_once_the_rain_is_over_the_half_day_begins_later() -> None:
     noodles = Restaurant("麵", "麵店", "noodle shop", LINK, ((clock(17), clock(21)),))
-    found = up("xianjiyan", news=News(forecast(rain=[9]), (), (), (), ()), google=Fake(None, [noodles]))
+    found = up("xianjiyan", news=News(forecast(rain=[9]), (), (), (), (), ()), google=Fake(None, [noodles]))
     assert found is not None and found.outing.window.first == clock(12)
     assert found.meal is None  # it ends at 17:00
-    found = up("xianjiyan", news=News(forecast(rain=[9, 12]), (), (), (), ()), google=Fake(None, [noodles]))
+    found = up("xianjiyan", news=News(forecast(rain=[9, 12]), (), (), (), (), ()), google=Fake(None, [noodles]))
     assert found is not None and found.outing.window.first == clock(15) and found.meal is not None
 
 

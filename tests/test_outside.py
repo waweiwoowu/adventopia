@@ -19,6 +19,7 @@ from adventopia.outside import (
     read_forecast,
     read_notices,
     read_park,
+    read_scenic,
     read_warnings,
 )
 from adventopia.when import TAIPEI, Alert, Slot
@@ -76,6 +77,17 @@ def notices(*items: tuple[str, str, str]) -> bytes:
     return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>{found}</channel></rss>'.encode()
 
 
+def scenic(*items: tuple[int, str, str, str]) -> bytes:
+    """The scenic area's feed: a number, a title, HTML and a day."""
+    link = "http://www.northguan-nsa.gov.tw/user/Article.aspx?Lang=1&amp;SNo="
+    found = "".join(
+        f"<item><title>{title}</title><link>{link}{number:08}</link><description><![CDATA[{text}]]></description>"
+        f"<PubDate>{day}</PubDate></item>"
+        for number, title, text, day in items
+    )
+    return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>{found}</channel></rss>'.encode()
+
+
 def park(*items: tuple[int, str, str | None, datetime, datetime | None]) -> bytes:
     """The list behind the park's page: a number, a title, HTML, and from when until when the page shows it."""
 
@@ -95,6 +107,7 @@ def closures(article: str) -> bytes:
 
 CLOSURES = "<p>【新店區】<br> 1.和美山步道部分路段暫時封閉。</p>"
 NOTICE = ("象山步道部分封閉", "<p>攝手平臺段&nbsp;&nbsp;封閉</p>", "Thu, 24 Dec 2026 10:00:00 +0800")
+LANDSLIDE = (4009016, "觀音山牛港稜支線步道發生土石崩落", "<p>目前已先行<br>封閉該路段</p>", "2026-05-15")
 
 
 def test_the_forecast() -> None:
@@ -139,6 +152,34 @@ def test_the_notices() -> None:
     assert (second.title, second.text) == ("<公告>", "天母古道")
     with pytest.raises(ValueError, match="no notices"):
         read_notices(notices())
+
+
+def test_the_scenic_areas_notices_are_those_that_close_something() -> None:
+    """As they were in 2026, shorter."""
+    office = "交通部觀光署北海岸及觀音山國家風景區管理處"
+    festival = (4009126, "2026觀音觀鷹", f"{office}邀您登硬漢嶺，走進福隆山步道", "2026-09-17")
+    found = read_scenic(
+        scenic(
+            LANDSLIDE,
+            festival,
+            (4009203, "野柳地質公園燭台石景觀區公告", f"{office}因風強浪大暫時封閉", "2026-11-10"),
+            (4009168, "颱風公告", "<p>北海岸及觀音山多處景點</p>預警性封閉", "2026-10-22"),
+            (4009263, "雙灣自行車道路面優化工程", "自115年12月7日起施工", "2026-12-04"),
+        )
+    )
+    assert [one.title for one in found] == [
+        "雙灣自行車道路面優化工程",
+        "野柳地質公園燭台石景觀區公告",
+        "颱風公告",
+        "觀音山牛港稜支線步道發生土石崩落",
+    ]
+    assert found[1].text == "交通部觀光署因風強浪大暫時封閉"  # so it doesn't name the hill
+    assert found[2].text == "北海岸及觀音山多處景點 預警性封閉"
+    assert found[3].link == "https://www.northguan-nsa.gov.tw/user/Article.aspx?Lang=1&SNo=04009016"
+    assert found[3].date == datetime(2026, 5, 15, tzinfo=TAIPEI)
+    assert read_scenic(scenic(festival)) == ()
+    with pytest.raises(ValueError, match="no notices"):
+        read_scenic(scenic())
 
 
 def test_the_closed_trails() -> None:
@@ -250,6 +291,7 @@ class Sites(HTTPServer):
             outside.WARNINGS: warnings(None),
             "/notices": notices(NOTICE),
             "/park": park(CLOSED),
+            "/scenic": scenic(LANDSLIDE),
             "/closures": closures(CLOSURES),
         }
         self.asked: list[str] = []
@@ -286,7 +328,7 @@ def read(sites: Sites, monkeypatch: pytest.MonkeyPatch, *minutes: float) -> list
 
     async def go() -> None:
         nonlocal clock
-        reader = Outside(sites.url, *(f"{sites.url}/{page}" for page in ("notices", "park", "closures")))
+        reader = Outside(sites.url, *(f"{sites.url}/{page}" for page in ("notices", "park", "scenic", "closures")))
         for minute in minutes:
             clock = minute
             if minute in then:
@@ -305,7 +347,7 @@ def test_it_reads_at_most_every_ten_minutes(sites: Sites, monkeypatch: pytest.Mo
     first, second, third = read(sites, monkeypatch, 0, 9.9, 10)
     assert first == second == third
     assert first.forecast and first.forecast.keys() == {"臺北市北投區", "新北市新店區"}
-    assert first.alerts == () and first.notices and first.park and first.closures
+    assert first.alerts == () and first.notices and first.park and first.scenic and first.closures
     assert sorted(sites.asked) == sorted([*sites.bodies] * 2)
 
 
@@ -316,13 +358,14 @@ def test_what_it_read_counts_for_a_while_after_a_failure(sites: Sites, monkeypat
         outside.WARNINGS: b"<html>",
         "/notices": b"{}",
         "/park": b"[{}]",
+        "/scenic": b"<rss/>",
         "/closures": b"\xff",
     }
     assert broken.keys() == sites.bodies.keys()
     monkeypatch.setitem(then, 10, broken)
     news = read(sites, monkeypatch, 0, 10, 10.5, 39, 41)
     assert news[0] == news[1] == news[2] == news[3]
-    assert news[4] == News(None, None, None, None, None)
+    assert news[4] == News(None, None, None, None, None, None)
     assert len(sites.asked) == 4 * len(broken)  # at 0, 10, 39 and 41 minutes: after a failure it waits for one
 
 
@@ -331,7 +374,7 @@ def test_nothing_at_first_and_later_everything(sites: Sites, monkeypatch: pytest
     sites.bodies = dict.fromkeys(fine, b"")
     monkeypatch.setitem(then, 2, fine)
     before, after = read(sites, monkeypatch, 0, 2)
-    assert before == News(None, None, None, None, None)
+    assert before == News(None, None, None, None, None, None)
     assert after.forecast and after.alerts == () and after.notices and after.park and after.closures
 
 

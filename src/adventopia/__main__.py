@@ -58,6 +58,7 @@ def main() -> None:
     weather = os.environ.get("WEATHER_URL") or outside.WEATHER
     notices = os.environ.get("NOTICES_URL") or outside.NOTICES
     park = os.environ.get("PARK_URL") or outside.PARK
+    scenic = os.environ.get("SCENIC_URL") or outside.SCENIC
     closures = os.environ.get("CLOSURES_URL") or outside.CLOSURES
     store = Store(Path(os.environ.get("DATA_DIR", "data")) / "adventopia.db")
     log.info(
@@ -75,7 +76,8 @@ def main() -> None:
             lambda: store.may_ask(datetime.now(TAIPEI).date(), google.FREE),
             os.environ.get("GOOGLE_URL") or google.API,
         )
-    bot = Bot(stations, hills, outside.Outside(weather, notices, park, closures), asks, store, allowed)
+    elsewhere = outside.Outside(weather, notices, park, scenic, closures)
+    bot = Bot(stations, hills, elsewhere, asks, store, allowed)
     try:
         bot.application(token, api, ALIVE).run_polling(
             allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY],

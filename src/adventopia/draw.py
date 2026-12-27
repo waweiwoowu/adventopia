@@ -66,6 +66,7 @@ class Outing:
     # What is told of it that doesn't rule it out either. None for what can't be read.
     notices: tuple[Notice, ...] | None  # Taipei's older ones that name it, the newest first
     park: tuple[Notice, ...] | None  # the national park's
+    scenic: tuple[Notice, ...] | None  # the scenic area's that say that something is closed
     closures: tuple[Closure, ...] | None  # New Taipei's list: what is over by that day, or only near the way
 
 
@@ -108,6 +109,7 @@ def hike(
                     ),
                     notices=_that_name(one.notices, news.notices),
                     park=_that_name(one.park, news.park),
+                    scenic=_that_name(one.scenic, news.scenic),
                     closures=_listed(one, news),
                 )
     return None
@@ -151,7 +153,8 @@ def _listed(one: Hike, news: News) -> tuple[Closure, ...] | None:
 
 def _noticed(one: Hike, now: datetime, news: News) -> bool:
     """Whether a new notice names it."""
-    named = (_that_name(one.notices, news.notices), _that_name(one.park, news.park))
+    said = ((one.notices, news.notices), (one.park, news.park), (one.scenic, news.scenic))
+    named = [_that_name(words, notices) for words, notices in said]
     return any(now - notice.date < NEW for notices in named for notice in notices or ())
 
 
