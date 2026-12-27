@@ -17,7 +17,7 @@ from telegram import (
     Update,
     User,
 )
-from telegram.constants import ParseMode
+from telegram.constants import ChatType, ParseMode
 from telegram.error import BadRequest, NetworkError
 from telegram.ext import (
     Application,
@@ -26,7 +26,9 @@ from telegram.ext import (
     CommandHandler,
     ContextTypes,
     Defaults,
+    MessageHandler,
     TypeHandler,
+    filters,
 )
 from telegram.request import HTTPXRequest
 
@@ -34,6 +36,7 @@ from adventopia import draw, texts, trip
 from adventopia.google import Google
 from adventopia.hikes import Hike, Hikes
 from adventopia.metro import Metro
+from adventopia.names import Names
 from adventopia.outside import News, Outside
 from adventopia.places import LINES, Places, Station
 from adventopia.store import Store
@@ -75,7 +78,7 @@ class Bot:
         allowed: frozenset[int],
     ) -> None:
         self.places, self.hikes, self.outside, self.google = places, hikes, outside, google
-        self.metro = Metro(places.stations.values())
+        self.metro, self.names = Metro(places.stations.values()), Names(places.stations.values())
         self.store, self.allowed = store, allowed
         self._strangers: set[int] = set()
 
@@ -104,6 +107,7 @@ class Bot:
         app.add_handler(CommandHandler("mrt", self._choose))
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._typed))
         app.add_handler(CallbackQueryHandler(self._draw, pattern=r"^d$"))
         app.add_handler(CallbackQueryHandler(self._hike, pattern=r"^h$"))
         app.add_handler(CallbackQueryHandler(self._trip, pattern=r"^t$"))
@@ -135,9 +139,38 @@ class Bot:
         self.store.drew(chat, station.key)
 
     async def _choose(self, update: Update, context: Context) -> None:
-        """The lines of the metro, to choose a station from."""
+        """The lines of the metro, to choose a station from; or the station that somebody named after the command."""
+        if context.args:
+            await self._named(update, " ".join(context.args))
+            return
         message, language = await self._asked(update)
         text, buttons = _lines(language)
+        await message.reply_text(text, reply_markup=buttons)
+
+    async def _typed(self, update: Update, context: Context) -> None:
+        """The name of a station. In a group, people also talk with each other: there it must be a reply to the bot, and
+        nothing but the name, unless the bot had asked for one."""
+        message = update.effective_message
+        assert message is not None and message.text is not None  # its handler's filter
+        if message.chat.type != ChatType.PRIVATE:
+            before = message.reply_to_message
+            if before is None or before.from_user is None or before.from_user.id != context.bot.id:
+                return
+            asked = before.text in [says["lines"] for says in SAYS.values()]
+            if not asked and self.names.exact(message.text) is None:
+                return
+        await self._named(update, message.text)
+
+    async def _named(self, update: Update, name: str) -> None:
+        """The station of that name, or those that it may be."""
+        message, language = await self._asked(update)
+        found, fits = self.names.find(name)
+        if fits and len(found) == 1:
+            text, buttons = self._card(found[0], _seed(), 0, language)
+        else:
+            says = SAYS[language]
+            text = says["which_station" if fits else "similar_station" if found else "no_station"]
+            buttons = self._to_choose(found, _button(says["choose"], "m"), language)
         await message.reply_text(text, reply_markup=buttons)
 
     async def _menu(self, update: Update, context: Context) -> None:
@@ -302,15 +335,17 @@ class Bot:
         return text, InlineKeyboardMarkup([plan, see, another])
 
     def _stations(self, line: str, language: str) -> tuple[str, InlineKeyboardMarkup]:
-        """Those of a line, in their order, and whether there is a hike."""
+        """Those of a line, in their order."""
+        back = _button(SAYS[language]["other_lines"], "l")
+        return texts.stations(line, language), self._to_choose(self.metro.lines[line], back, language)
+
+    def _to_choose(self, stations: list[Station], other: InlineKeyboardButton, language: str) -> InlineKeyboardMarkup:
+        """A button for each, which also says whether there is a hike, and another one below."""
         seed, hikes = _seed(), self.hikes.stations
         buttons = [
-            _button(texts.on_a_button(one, one.key in hikes, language), f"o:{one.key}:{seed}:0")
-            for one in self.metro.lines[line]
+            _button(texts.on_a_button(one, one.key in hikes, language), f"o:{one.key}:{seed}:0") for one in stations
         ]
-        rows = _rows(buttons, 3 if language == CHINESE else 2)
-        back = [_button(SAYS[language]["other_lines"], "l")]
-        return texts.stations(line, language), InlineKeyboardMarkup([*rows, back])
+        return InlineKeyboardMarkup([*_rows(buttons, 3 if language == CHINESE else 2), [other]])
 
     async def _asked(self, update: Update) -> tuple[Message, str]:
         """The message to answer, and the language of whoever wrote or tapped. A tap needs an answer of its own, or the
