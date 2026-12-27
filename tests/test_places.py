@@ -12,18 +12,20 @@ PLACES = load()
 SHOWN = {place.id: place for station in PLACES.stations.values() for place, _ in station.walks}
 
 
-def test_each_station_is_worth_a_trip() -> None:
-    assert 50 < len(PLACES.stations) < PLACES.of
+def test_all_stations_are_in_it_and_most_are_worth_a_trip() -> None:
+    assert len(PLACES.stations) >= 155 and len({station.name for station in PLACES.stations.values()}) >= 155
+    assert len(PLACES.stations) / 2 < len(PLACES.worth) < len(PLACES.stations)
     for station in PLACES.stations.values():
         stars = [place.stars for place, _ in station.walks]
-        assert max(stars) == 3 or len(stars) > 1, station.name
+        assert (station in PLACES.worth) == (3 in stars or len(stars) > 1), station.name
         assert all(line_of(code) in LINES for code in station.codes), station.name
+        assert re.fullmatch(r"[\x20-\x7e]+", station.english), station.name
 
 
 def test_each_walk_is_within_15_minutes_and_the_nearest_comes_first() -> None:
     for station in PLACES.stations.values():
         minutes = [minutes for _, minutes in station.walks]
-        assert minutes == sorted(minutes) and minutes[0] >= 1 and minutes[-1] <= 15, station.name
+        assert minutes == sorted(minutes) and all(1 <= each <= 15 for each in minutes), station.name
 
 
 def test_no_place_is_in_it_twice() -> None:

@@ -1,5 +1,6 @@
 """Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 500 half
-days, some with a hike, buttons that are gone, strangers, restarts, and no data sources.
+days, some with a hike, each of the 155 stations by choice, with the nearest hike and half day, buttons that are gone,
+strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
@@ -11,6 +12,7 @@ and under a minute once the image's base is there. It exits with 1 if anything i
 import contextlib
 import html
 import json
+import random
 import re
 import socket
 import subprocess
@@ -20,7 +22,7 @@ import time
 import traceback
 import uuid
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime, timedelta, timezone
 from email import message_from_bytes
 from email.utils import format_datetime
@@ -280,6 +282,7 @@ def buttons_of(given: dict[str, str]) -> dict[str, dict[str, str]]:
         assert ("url" in button) != ("callback_data" in button), button
         assert len(button.get("callback_data", "").encode()) <= 64, button
     assert len(buttons) == sum(map(len, rows)), f"two buttons say the same: {rows}"
+    assert len(buttons) <= 100 and all(len(row) <= 8 for row in rows), f"too many buttons for Telegram: {rows}"
     return buttons
 
 
@@ -296,6 +299,7 @@ def who(person: int) -> dict[str, Any]:
 
 TAIPEI = timezone(timedelta(hours=8))
 FINE, STORM, TYPHOON, DOWN = "fine", "storm", "typhoon", "down"
+WORST = "中山區"  # where a storm stays all the days: the hikes there must not come up
 NEW_NOTICE = "天母古道與貴子坑封閉"  # from two days ago: these hikes must not come up
 OLD_NOTICE = "虎山步道 <施工>"  # from three weeks ago: the hike comes up, with the notice
 PARKS_NEW_NOTICE = "中正山步道封閉"  # the same in the national park, whose words for a hike are others
@@ -306,8 +310,8 @@ PARK_PAGE = "https://www.ymsnp.gov.tw/ch/titlelist/news"
 
 class Outdoors:
     """opendata.cwa.gov.tw's files, the feed of www.geo.gov.taipei and the list of www.ymsnp.gov.tw, in the weather that
-    `sky` says. In a STORM it thunders all of today, and tomorrow from noon on, and the park doesn't answer. In a
-    TYPHOON there's a warning until the fourth day."""
+    `sky` says. In a STORM it thunders all of today, and tomorrow from noon on, but in one district on all the days, and
+    the park doesn't answer. In a TYPHOON there's a warning until the fourth day."""
 
     def __init__(self) -> None:
         self.sky = FINE
@@ -351,19 +355,21 @@ class Outdoors:
         ]
 
     def _forecast(self, now: datetime, midnight: datetime) -> dict[str, Any]:
+        hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
+        districts = {district for hike in hikes for district in hike["districts"]}
+        places = [{"LocationName": one, "WeatherElement": self._district(one, midnight)} for one in districts]
+        dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": {"Location": places}}
+        return {"cwaopendata": {"Dataset": dataset}}
+
+    def _district(self, name: str, midnight: datetime) -> list[dict[str, Any]]:
         rain, weather = [], []
         for hour in range(0, 96, 3):
             start = midnight + timedelta(hours=hour)
             slot = {"StartTime": start.isoformat(), "EndTime": (start + timedelta(hours=3)).isoformat()}
-            storm = self.sky == STORM and (hour < 24 or 36 <= hour < 48)
+            storm = self.sky == STORM and (hour < 24 or 36 <= hour < 48 or name == WORST)
             rain.append({**slot, "ElementValue": {"ProbabilityOfPrecipitation": "60" if storm else "10"}})
             weather.append({**slot, "ElementValue": {"Weather": "短暫陣雨或雷雨" if storm else "多雲"}})
-        elements = [{"ElementName": "3小時降雨機率", "Time": rain}, {"ElementName": "天氣現象", "Time": weather}]
-        hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
-        districts = {district for hike in hikes for district in hike["districts"]}
-        places = [{"LocationName": district, "WeatherElement": elements} for district in districts]
-        dataset = {"DatasetInfo": {"IssueTime": now.isoformat()}, "Locations": {"Location": places}}
-        return {"cwaopendata": {"Dataset": dataset}}
+        return [{"ElementName": "3小時降雨機率", "Time": rain}, {"ElementName": "天氣現象", "Time": weather}]
 
 
 # ---- Inside: the stand-in for Google ----
@@ -519,7 +525,7 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
         "sunset": "日落 ",
         "unknown": "查不到營業時間",
         "eat": "🍜 附近吃點東西",
-        "none": "抽了幾站",
+        "none": "看了幾站",
         "googled": "營業時間與餐廳來自 Google Maps",
         "with a hike": "⛰️ 半日遊：",
         "after": "🍜 下山後：",
@@ -534,12 +540,50 @@ SAYS_OF_TRIPS: dict[str, dict[str, Any]] = {
         "sunset": "sunset ",
         "unknown": "hours unknown",
         "eat": "🍜 Something to eat nearby",
-        "none": "I drew a few stations",
+        "none": "I looked at a few stations",
         "googled": "Hours and restaurants are from Google Maps",
         "with a hike": "⛰️ Half a day at ",
         "after": "🍜 After the hike: ",
         "eat at": "something to eat near {}",
         "last": "the last one leaves its terminal at {}",
+    },
+}
+SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h)
+    "zh": {
+        "choose": "🚇 選一站",
+        "lines": "🚇 選一條線：",
+        "stations": "選一站。",
+        "back": "⬅️ 其他路線",
+        "own": {"t": "🧭 半日遊", "h": "⛰️ 爬山"},
+        "nearest": {"t": "🧭 最近的半日遊", "h": "⛰️ 最近的山"},
+        "further": {"t": "🧭 再遠一點", "h": "⛰️ 再遠一點"},
+        "nothing": "走路 15 分鐘內沒有特別推薦的景點。",
+        "from": "🚇 從{}：",
+        "go": "去：",
+        "ride": r"(\d+) 站(?:，轉乘 (\d+) 次)?",
+        "instead": r"本來是(.+)，但(.+)。",
+        "closed": "步道還沒開放",
+        "noticed": "步道剛有公告",
+        "weather": "這三天天氣都不合適",
+        "not then": "這段時間沒有適合的景點",
+    },
+    "en": {
+        "choose": "🚇 Choose a station",
+        "lines": "🚇 Choose a line:",
+        "stations": "Choose a station.",
+        "back": "⬅️ Other lines",
+        "own": {"t": "🧭 Half a day here", "h": "⛰️ Hike here"},
+        "nearest": {"t": "🧭 Nearest half day", "h": "⛰️ Nearest hike"},
+        "further": {"t": "🧭 A bit farther", "h": "⛰️ A bit farther"},
+        "nothing": "There's no place that I'd recommend within 15 minutes on foot.",
+        "from": "🚇 From {}: ",
+        "go": "Go: ",
+        "ride": r"(\d+) stops?(?:, (\d+) changes?)?",
+        "instead": r"It would have been (.+), but (.+)\.",
+        "closed": "the trail is still closed",
+        "noticed": "its trail has a new notice",
+        "weather": "the weather won't do on any of these three days",
+        "not then": "nothing there suits that time",
     },
 }
 # What only old messages still have: 🚫 不適合我們, and the buttons that came after it.
@@ -548,13 +592,30 @@ OLD_BUTTONS += [f"t{sign}:R28:379000000A_000002+Q1" for sign in "nb"] + ["tx:R28
 NO_LONGER = {"zh": "「不適合我們」已經拿掉了", "en": "“Not for us” is gone"}
 
 
+def along(one: list[str], other: list[str]) -> int | None:
+    """The stops between two stations on the same line, by their numbers. None if they aren't on the same, or if it's a
+    branch, whose numbers are its own."""
+
+    def numbers(codes: list[str]) -> dict[str, int]:
+        plain = [re.fullmatch(r"(?!O5\d|V2\d)([A-Z]+)(\d+)", code) for code in codes]  # and so not R22A
+        return {code[1]: int(code[2]) for code in plain if code is not None}
+
+    ours, theirs = numbers(one), numbers(other)
+    return min((abs(ours[line] - theirs[line]) for line in ours.keys() & theirs.keys()), default=None)
+
+
 class Proof:
     def __init__(self, telegram: Telegram, outdoors: Outdoors, google: Maps) -> None:
         self.telegram, self.outdoors, self.google = telegram, outdoors, google
         data = json.loads(files("adventopia").joinpath("places.json").read_text(encoding="utf-8"))
         self.stations: dict[str, Any] = {station["name"]: station for station in data["stations"]}
         self.places = {place["id"]: place for place in data["places"]}
-        self.closed, self.of = {name for _, name in data["closed"]}, data["of"]
+        self.closed = {name for _, name in data["closed"]}
+        walks = {name: [self.places[id] for id, _ in station["walks"]] for name, station in self.stations.items()}
+        self.worth = {name for name, near in walks.items() if sum(place["stars"] - 1 for place in near) >= 2}
+        self.half_days = {  # one place makes one with a meal, but a night market is the meal
+            name for name in self.worth if len(walks[name]) > 1 or walks[name][0]["kind"] != "night market"
+        }
         hikes = json.loads(files("adventopia").joinpath("hikes.json").read_text(encoding="utf-8"))["hikes"]
         self.hikes = {hike["name"]: hike for hike in hikes}
         self.shut = {hike["name"] for hike in hikes if hike["closed"] > f"{self.today()}"}  # tomorrow too
@@ -563,6 +624,11 @@ class Proof:
             hike["name"] for hike in hikes if any(word in PARKS_NEW_NOTICE for word in hike["park"])
         }
         assert (len(self.named), len(self.named_by_the_park)) == (2, 1), (self.named, self.named_by_the_park)
+        self.flooded = {hike["name"] for hike in hikes if WORST in hike["districts"]}
+        self.own = {  # by station, the hikes that begin or end there
+            name: {hike["name"] for hike in hikes if station["codes"] in (hike["start"]["codes"], hike["end"]["codes"])}
+            for name, station in self.stations.items()
+        }
 
         self.recent = {
             "/draw": {chat: deque[str](maxlen=REMEMBERED) for chat in ALLOWED},
@@ -580,6 +646,10 @@ class Proof:
         self.trips: Counter[str] = Counter()  # what there was in them
         self.days: Counter[int] = Counter()  # how far ahead the hikes were
         self.maps: Counter[str] = Counter()  # where the hikes' pictures were
+        self.others = 0  # messages that nobody drew
+        self.cards: dict[str, int] = {}  # by number, the message of each station that somebody chose
+        self.chosen: dict[str, Counter[int]] = {"t": Counter(), "h": Counter()}  # what came near those, by chat
+        self.passed: Counter[str] = Counter()  # why a nearer one didn't come
 
     @staticmethod
     def today() -> date:
@@ -615,7 +685,7 @@ class Proof:
                 (self.climbs if number in self.climbed else seen)[drawn] += 1
 
     def check(self, number: int, language: str) -> str:
-        """That a draw says what it should. Gives the station."""
+        """That a station's message says what it should, whether chance or somebody chose it. Gives the station."""
         message = self.telegram.sent[number]
         lines = message["text"].splitlines()
         again, others, food, unchecked = SAYS[language]
@@ -623,11 +693,11 @@ class Proof:
         station = self.stations[name]
         assert lines[0] == f"🚇 {name}" if language == "zh" else lines[0] == f"🚇 {station['english']} {name}", lines[0]
         assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
-        assert lines[-1].startswith(unchecked), f"it doesn't say that the hours aren't checked: {lines[-1]}"
-
         walks = {self.places[id]["name"]: (self.places[id], minutes) for id, minutes in station["walks"]}
         shown = re.findall(r'^(🌙 )?<a href="([^"]+)">([^<]+)</a> · \D*(\d+)\D*$', message["html"], re.MULTILINE)
-        assert 1 <= len(shown) <= 3 and message["html"].count("<a ") == len(shown), message["html"]
+        assert bool(walks) <= len(shown) <= 3 and message["html"].count("<a ") == len(shown), message["html"]
+        says = SAYS_OF_A_CHOICE[language]
+        assert lines[-1].startswith(unchecked) if walks else lines[-1] == says["nothing"], lines[-1]
         for moon, link, text, minutes in shown:
             place, walk = next(found for found in walks.values() if html.unescape(text).endswith(found[0]["name"]))
             title = place["name"] if language == "zh" else f"{place['english']} {place['name']}"
@@ -640,13 +710,18 @@ class Proof:
             self.seen_places[place["id"]] += 1
 
         buttons = message["buttons"]
-        expected = [again, *([others] if len(walks) > 3 else []), food]
+        plan = [
+            says["own" if name in self.half_days else "nearest"]["t"],
+            says["own" if self.own[name] else "nearest"]["h"],
+        ]
+        expected = [*plan, *([others] if len(walks) > 3 else []), food, again, says["choose"]]
         assert list(buttons) == expected, list(buttons)
         assert buttons[food]["url"].startswith("https://www.google.com/maps/search/?api=1&query="), buttons[food]
         return name
 
-    def check_hike(self, number: int, language: str, half_day: bool = False) -> str:
-        """That a hike's message is true to hikes.json, the weather and the clock, in a half day too. Gives its name."""
+    def check_hike(self, number: int, language: str, half_day: bool = False, chosen: str = "") -> str:
+        """That a hike's message is true to hikes.json, the weather and the clock, in a half day too, or near a station
+        that somebody chose. Gives its name."""
         message = self.telegram.sent[number]
         lines: list[str] = message["text"].splitlines()
         buttons, unchecked, days = SAYS_OF_HIKES[language]
@@ -655,6 +730,7 @@ class Proof:
         name: str = titles[lines[0]]
         hike = self.hikes[name]
         assert name not in self.named, f"{name} is in a new notice"
+        assert self.outdoors.sky != STORM or name not in self.flooded, f"{name} is in a storm on all the days"
         trail = next(line for line in lines if line.startswith("📋"))
         assert unchecked in trail and (OLD_NOTICE in trail) == (name == "虎山"), trail
         if hike["park"]:
@@ -677,7 +753,7 @@ class Proof:
             now = datetime.now(TAIPEI)
             assert ("日落" in clocks or "sunset" in clocks) and done <= limit - 30, clocks
             assert ahead == 1 or start >= now.hour * 60 + now.minute + 58, (clocks, now)  # an hour, when it was drawn
-        self.days[ahead] += not half_day
+        self.days[ahead] += not (half_day or chosen)
         home, last = lines[lines.index("", lines.index(when)) + 3], hike["end"]["last"]
         assert (
             bool(last) == bool(hike["end"]["lines"]) == home.endswith(SAYS_OF_TRIPS[language]["last"].format(last))
@@ -697,6 +773,8 @@ class Proof:
         assert all(pin in message["html"] for pin in pins), message["html"]
         if half_day:
             buttons = [SAYS_OF_TRIPS[language]["again"], *buttons[1:]]
+        elif chosen:
+            buttons = [SAYS_OF_A_CHOICE[language]["further"]["h"], *buttons[1:]]
         assert list(message["buttons"]) == buttons, list(message["buttons"])
         route, there = (message["buttons"][button]["url"] for button in buttons[1:])
         points = [hike["start"]["at"], *(stop[2:] for stop in hike["via"]), hike["end"]["at"]]
@@ -705,13 +783,14 @@ class Proof:
         assert there.startswith("https://www.google.com/maps/dir/?api=1&destination="), there
         return name
 
-    def check_trip(self, number: int, language: str) -> str:
-        """That a half day is true to places.json, to what Google said, and to the clock. Gives its station, or its
-        hike, or nothing if it says that all was closed."""
+    def check_trip(self, number: int, language: str, chosen: str = "") -> str:
+        """That a half day is true to places.json, to what Google said, and to the clock, also near a station that
+        somebody chose. Gives its station, or its hike, or nothing if it says that all was closed."""
         message, says = self.telegram.sent[number], SAYS_OF_TRIPS[language]
         lines: list[str] = message["text"].splitlines()
         if lines[0].startswith(says["none"]):
-            assert [button["callback_data"] for button in message["buttons"].values()] == ["t", "h"]
+            retry, other = (button["callback_data"] for button in message["buttons"].values())
+            assert re.fullmatch(rf"t:{self.key(chosen)}:\d+" if chosen else "t", retry) and other == "h", (retry, other)
             self.trips["none"] += 1
             return ""
 
@@ -724,7 +803,7 @@ class Proof:
         when = next(line for line in lines if line.startswith("📅"))
         start = next(start for late, start in starts if says["days"][late] in when)
         assert (f"{start.month}/{start.day}（" if language == "zh" else f" {start.day} {start:%B}") in when, when
-        if lines[0].startswith(says["with a hike"]):
+        if lines[0].startswith(says["with a hike"]) and not chosen:
             return self.check_climb(number, language, start)
 
         name = lines[0].removeprefix(says["title"]).rsplit(" ", 1)[-1]
@@ -787,7 +866,8 @@ class Proof:
             assert not meals and all(self.google.hours[name] in (UNKNOWN, ANOTHER) for name in names), ideas
         self.trips["by Google" if googled else "unchecked"] += 1
         self.trips["with a night market"] += "night market" in kinds
-        assert list(message["buttons"]) == [says["again"], SAYS[language][2]], message["buttons"]
+        again = SAYS_OF_A_CHOICE[language]["further"]["t"] if chosen else says["again"]
+        assert list(message["buttons"]) == [again, SAYS[language][2]], message["buttons"]
         return name
 
     def check_climb(self, number: int, language: str, start: datetime) -> str:
@@ -838,12 +918,185 @@ class Proof:
             assert (PARKS_OLD_NOTICE in line, f'<a href="{PARK_PAGE}/2">' in html) == (old, old), line
             assert old or line.endswith(unnamed), line
 
+    def choose(self) -> int:
+        """In every chat by turns, somebody opens each station of each line, from the lines that /mrt gives, or the
+        button on the chat's last station. All but the lines is in the same message. Gives how many buttons there were
+        for stations."""
+        lines: dict[str, list[tuple[int, str, str]]] = {}
+        for name, station in self.stations.items():
+            for code in station["codes"]:
+                lines.setdefault(re.sub(r"\d.*", "", code), []).append((int(re.sub(r"\D", "", code)), code, name))
+        last: dict[int, int] = {}
+        stops = [(line, code, name) for line, on_it in lines.items() for _, code, name in sorted(on_it)]
+        for i, (line, code, name) in enumerate(stops):
+            chat = ALLOWED[i % len(ALLOWED)]
+            person = self.somebody(chat, i)
+            language = self.language[person]
+            if chat in last:
+                number = self.brings(last[chat], person, "m")
+            else:
+                self.ask(chat, person, "/mrt@proof_bot" if chat < 0 else "/mrt")
+                number = len(self.telegram.sent)
+            sign = self.check_lines(number, language, lines.keys())[line]
+            self.turns_into(number, person, f"l:{line}")
+            self.check_stations(number, language, sign, [name for _, _, name in sorted(lines[line])])
+            if line != stops[i - 1][0]:  # back once a line
+                self.turns_into(number, person, "l")
+                self.check_lines(number, language, lines.keys())
+                self.turns_into(number, person, f"l:{line}")
+            self.turns_into(number, person, rf"o:{self.key(name)}:\d+:0")
+            assert self.check(number, language) == name, self.telegram.sent[number]["text"]
+            assert f"{sign} {code}" in self.telegram.sent[number]["text"].splitlines(), (sign, code)
+            last[chat] = self.cards[name] = number
+        return len(stops)
+
+    def check_lines(self, number: int, language: str, lines: Collection[str]) -> dict[str, str]:
+        """That the message shows all the lines. Gives what each is called."""
+        message = self.telegram.sent[number]
+        assert message["text"] == SAYS_OF_A_CHOICE[language]["lines"], message["text"]
+        called = {button["callback_data"].removeprefix("l:"): text for text, button in message["buttons"].items()}
+        assert called.keys() == set(lines), called
+        return called
+
+    def check_stations(self, number: int, language: str, sign: str, names: list[str]) -> None:
+        """That it shows all of a line's, in their order, and which have a hike."""
+        message, says = self.telegram.sent[number], SAYS_OF_A_CHOICE[language]
+        assert message["text"].startswith(f"{sign}\n{says['stations']}"), message["text"]
+        called = [name if language == "zh" else self.stations[name]["english"] for name in names]
+        expected = [f"⛰️ {one}" if self.own[name] else one for one, name in zip(called, names, strict=True)]
+        assert list(message["buttons"]) == [*expected, says["back"]], list(message["buttons"])
+
+    def nearest(self, what: str) -> None:
+        """Taps 🧭 (t) or ⛰️ (h) on each station that somebody chose."""
+        for i, (chosen, card) in enumerate(random.sample(list(self.cards.items()), len(self.cards))):
+            self.near(what, card, self.somebody(self.telegram.sent[card]["chat"], i), chosen)
+
+    def onward(self, what: str, chosen: str) -> int:
+        """Taps 再遠一點 until the first comes again. Each comes once, none nearer than the one before it, but for the
+        station's own hikes, which come first. Gives how many there are."""
+        number, own = self.cards[chosen], self.own[chosen] if what == "h" else set()
+        person = self.somebody(self.telegram.sent[number]["chat"])
+        found: dict[str, float] = {}
+        while True:
+            name, number, minutes = self.near(what, number, person, chosen)
+            if name in found:
+                break
+            assert name, "all was closed"
+            found[name] = minutes
+        assert name == next(iter(found)), f"{name} again, before the first"
+        first = [one in own for one in found]
+        assert first == sorted(first, reverse=True), (own, list(found))
+        rest = [minutes for one, minutes in found.items() if one not in own]
+        assert rest == sorted(rest), found
+        return len(found)
+
+    def near(self, what: str, number: int, person: int, chosen: str) -> tuple[str, int, float]:
+        """Taps that button of a message about the chosen station, and checks what comes. Gives the station or the hike,
+        or nothing if all was closed, then the number of its message, and roughly how many minutes it is away."""
+        chat, language = self.telegram.sent[number]["chat"], self.language[person]
+        first = number == self.cards[chosen]
+        new = self.brings(number, person, rf"{what}:{self.key(chosen)}:{0 if first else r'\d+'}")
+        self.chosen[what][chat] += 1
+        found = self.check_hike(new, language, chosen=chosen) if what == "h" else self.check_trip(new, language, chosen)
+        if not found:
+            return found, new, 0
+        self.recent["/hike" if what == "h" else "/trip"][chat].append(found)  # as if it had been drawn
+        return found, new, self.check_way(what, new, language, chosen, found, first)
+
+    def check_way(self, what: str, number: int, language: str, chosen: str, found: str, first: bool) -> float:
+        """That the message says how to get there from the chosen station, and why a nearer one doesn't come. Gives the
+        rough minutes. The proof knows no way but along a line, so it can say only of what is there that it's nearer."""
+        lines, says = self.telegram.sent[number]["text"].splitlines(), SAYS_OF_A_CHOICE[language]
+        here, all_ = self.stations[chosen], self.hikes if what == "h" else self.stations
+
+        def called(one: str, of: dict[str, Any]) -> str:
+            return one if language == "zh" else f"{of[one]['english']} {one}"
+
+        def begins(one: str) -> list[str]:
+            return list(all_[one]["start"]["codes"] if what == "h" else all_[one]["codes"])
+
+        def bus(one: str) -> float:
+            """With half the time between two of them."""
+            return 15 + all_[one]["start"]["every"] / 2 if what == "h" and all_[one]["start"]["lines"] else 0
+
+        name = called(chosen, self.stations)
+        start = says["go"] if what == "h" else says["from"].format(name)
+        line = next((line for line in lines if line.startswith(start)), "")
+        ride = re.search(says["ride"], line)
+        assert (ride is None) == (begins(found) == here["codes"]), (chosen, line)
+        assert ride is None or what == "t" or f" {name} {' '.join(here['codes'])} → " in line, (chosen, line)
+        stops, changes = (int(count or 0) for count in ride.groups()) if ride else (0, 0)
+        minutes = stops * 2 + changes * 6 + bus(found)
+        straight = along(here["codes"], begins(found))
+        assert straight is None or (stops <= straight and (changes or stops == straight)), (chosen, line)
+        letters = [{re.sub(r"\d.*", "", code) for code in codes} for codes in (here["codes"], begins(found))]
+        assert ride is None or (stops and (changes or letters[0] & letters[1])), (chosen, line)
+
+        passed = next((seen for line in lines if (seen := re.fullmatch(says["instead"], line))), None)
+        out = self.out() if what == "h" else {"not then": self.half_days - {found}}
+        own = self.own[chosen] if what == "h" else {chosen} & self.half_days
+        if passed is not None:
+            [skipped], [why] = (
+                [one for one in all_ if called(one, all_) == passed[1]],
+                [why for why in out if says[why] == passed[2]],
+            )
+            assert skipped in out[why] and (skipped in own or not own or not first), (chosen, passed[0])
+            self.passed[why] += 1
+        if first:
+            nearer = set(own) if found not in own else set()
+            for one in own if found in own else self.hikes if what == "h" else self.half_days:
+                if (apart := along(here["codes"], begins(one))) is not None and apart * 2 + bus(one) < minutes:
+                    nearer.add(one)
+            assert nearer <= set().union(*out.values()), (chosen, found, nearer)
+            assert passed is not None or not nearer, f"{found} for {chosen}, and not a word about {nearer}"
+        return minutes
+
+    def out(self) -> dict[str, set[str]]:
+        """The hikes that must not come up now, by what the bot says about them."""
+        storm = self.outdoors.sky == STORM  # then nobody can read the park's notices
+        noticed = self.named if storm else self.named | self.named_by_the_park
+        return {"closed": self.shut, "noticed": noticed, "weather": self.flooded if storm else set()}
+
+    def key(self, station: str) -> str:
+        code: str = self.stations[station]["codes"][0]
+        return code
+
+    @staticmethod
+    def somebody(chat: int, turn: int = 0) -> int:
+        """Who writes or taps there. In a group, it's one after the other."""
+        return chat if chat > 0 else (ANNA, BEN, CARO)[turn // len(ALLOWED) % 3]
+
+    def press(self, number: int, person: int, data: str) -> None:
+        """Taps the button of a message that carries that."""
+        message = self.telegram.sent[number]
+        carried = [button.get("callback_data", "") for button in message["buttons"].values()]
+        [found] = [one for one in carried if re.fullmatch(data, one)]
+        self.telegram.tap(message["chat"], person, number, found)
+
+    def turns_into(self, number: int, person: int, data: str) -> None:
+        """Taps one that changes its own message."""
+        before, count = self.telegram.sent[number], len(self.telegram.sent)
+        self.press(number, person, data)
+        self.telegram.wait(f"{data}, in the same message", lambda: self.telegram.sent[number] is not before)
+        assert len(self.telegram.sent) == count, f"{data} brought a message"
+
+    def brings(self, number: int, person: int, data: str) -> int:
+        """Taps one that brings another message. Gives its number."""
+        before = len(self.telegram.sent)
+        self.press(number, person, data)
+        self.telegram.wait(f"an answer to {data}", lambda: len(self.telegram.sent) > before)
+        self.others += 1
+        return before + 1
+
     def no_hike(self, chinese: str, english: str) -> None:
-        """What the bot says when it draws none. The answer has a button to try again, and one for a station."""
+        """What the bot says when it draws none, and when there is none near a station that somebody chose. The answer
+        has a button to try again, and one for a station."""
         for person, words in ((ANNA, chinese), (BEN, english)):
-            answer = self.ask(person, person, "/hike")
-            assert answer["text"].startswith(words), answer["text"]
-            assert [button["callback_data"] for button in answer["buttons"].values()] == ["h", "d"], answer["buttons"]
+            station, card = next(one for one in self.cards.items() if self.telegram.sent[one[1]]["chat"] == person)
+            near = self.telegram.sent[self.brings(card, person, rf"h:{self.key(station)}:0")]
+            for answer, retry in ((near, f"h:{self.key(station)}:0"), (self.ask(person, person, "/hike"), "h")):
+                assert answer["text"].startswith(words), answer["text"]
+                assert [one["callback_data"] for one in answer["buttons"].values()] == [retry, "d"], answer["buttons"]
 
     def names(self, number: int) -> list[str]:
         return re.findall(r'<a href="[^"]+">([^<]+)</a>', self.telegram.sent[number]["html"])
@@ -862,9 +1115,9 @@ class Proof:
             seen.update(self.names(number))
         assert set(seen.values()) == {1} and len(seen) == len(self.stations[station]["walks"]), (station, seen)
 
-    def old_buttons(self) -> int:
+    def old_buttons(self) -> None:
         """Anna and Ben tap each kind of button that is gone, on an old message. The bot says so, and nothing else
-        happens. Gives how many messages came of it: a last one for each of them, so that all is done by then."""
+        happens but the answer to a last question, so that all is done by then."""
         for person in (ANNA, BEN):
             number = self.a_long_one(person)
             before = self.telegram.sent[number]
@@ -874,7 +1127,6 @@ class Proof:
             said = {self.telegram.answered[tap] for tap in taps}
             assert len(said) == 1 and said.pop().startswith(NO_LONGER[self.language[person]]), said
             assert self.telegram.sent[number] is before, "a button that is gone changed the message"
-        return 2
 
     def a_long_one(self, chat: int) -> int:
         """The chat's newest draw that has more places than fit in one message."""
@@ -886,19 +1138,21 @@ class Proof:
         before = len(self.telegram.sent)
         self.telegram.write(chat, person, text)
         self.telegram.wait(f"an answer to {text}", lambda: len(self.telegram.sent) > before)
+        self.others += 1
         return self.telegram.sent[before + 1]
 
     def strangers(self) -> int:
         """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
         so once the draws are there, it has seen the rest."""
         sent = len(self.telegram.sent)
-        writes = [(STRANGER, STRANGER, text) for text in ("/start", "/draw", "/hike", "/trip", "/lang", "hello")]
+        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/lang", "hello")
+        writes = [(STRANGER, STRANGER, text) for text in texts]
         writes.append((STRANGE_GROUP, ANNA, "/draw"))  # not even a friend, in a group that isn't on the list
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
-        buttons += ["h", "t", *OLD_BUTTONS]
+        buttons += ["h", "t", "l", "l:R", *OLD_BUTTONS]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -920,7 +1174,7 @@ class Proof:
         telegram = self.telegram
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
-        commands = ["draw", "hike", "trip", "lang", "start"]
+        commands = ["draw", "hike", "trip", "mrt", "lang", "start"]
         assert telegram.commands == {"": commands, "zh": commands}, telegram.commands
 
         started = time.monotonic()
@@ -931,6 +1185,9 @@ class Proof:
         assert park & self.seen_hikes.keys() == park - self.named_by_the_park, "not each open one in the park came up"
         self.turn(ANNA, self.a_long_one(ANNA))
         self.turn(BEN, self.a_long_one(BEN))
+        buttons = self.choose()
+        self.nearest("h")
+        round_ = {chosen: self.onward("h", chosen) for chosen in ("象山", "劍潭", "頂溪")}
         self.draws(TRIPS // 2 - SILENT_TRIPS, "/trip")
         asked_before, self.google.down = self.google.asked, True
         self.draws(SILENT_TRIPS, "/trip")
@@ -938,14 +1195,18 @@ class Proof:
         self.google.down = False
         by_google, googles_share = dict(self.trips), self.google.asked
         assert googles_share < FREE, googles_share
-        asked = self.old_buttons()
-        for person, words in ((ANNA, f"🎲 大台北 {self.of} 個"), (BEN, f"🎲 Greater Taipei has {self.of}")):
+        self.old_buttons()
+        of, worth = len(self.stations), len(self.worth)
+        chinese = f"🎲 大台北 {of} 個捷運與輕軌站，值得跑一趟的有 {worth} 個。"
+        english = f"🎲 Greater Taipei has {of} metro and light rail stations, and {worth} are worth a trip."
+        for person, words in ((ANNA, chinese), (BEN, english)):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
-            assert [button["callback_data"] for button in help["buttons"].values()] == ["d", "h", "t"], help["buttons"]
+            assert [one["callback_data"] for one in help["buttons"].values()] == ["d", "h", "t", "m"], help["buttons"]
             assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
             assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
             assert "www.ymsnp.gov.tw" in help["html"], help["html"]
+        menu = self.brings(len(telegram.sent), BEN, "m")
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("好")
         self.language[BEN] = "zh"
 
@@ -955,14 +1216,20 @@ class Proof:
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
         self.draws(DRAWS // 2 - 2 * len(ALLOWED))  # which also checks that Ben's Chinese and the last ones are kept
         half += time.monotonic() - started
-        asked += self.old_buttons()  # Ben's Telegram is English, but he chose Chinese by now
+        self.old_buttons()  # Ben's Telegram is English, but he chose Chinese by now
+        for data in ("l:BL", "l", "l:R", rf"o:{self.key('象山')}:\d+:0"):  # on lines from before the restart
+            self.turns_into(menu, BEN, data)
+        assert self.check(menu, "zh") == "象山"
         others = self.strangers()  # with five more draws
+        self.nearest("t")
         self.draws(TRIPS // 2, "/trip")
         assert self.google.asked == FREE, self.google.asked
+        round_["half days"] = self.onward("t", "頂溪")
         assert self.ask(BEN, BEN, "/lang")["text"].startswith("OK")
         self.language[BEN] = "en"
         self.seen_hikes.clear()
         self.draws(HIKES * 2 // 3, "/hike")
+        self.nearest("h")
 
         self.restart(TYPHOON)
         self.no_hike("到後天都沒有合適的山", "No hike will do")
@@ -972,15 +1239,15 @@ class Proof:
 
         draws, places = sum(self.seen_stations.values()), len(self.seen_places)
         assert draws == DRAWS and sum(self.days.values()) == HIKES, (draws, self.days)
-        assert len(telegram.sent) == DRAWS + HIKES + TRIPS + asked + 8, telegram.calls
-        assert self.trips["none"] <= TRIPS // 20, self.trips
+        assert self.seen_stations.keys() <= self.worth and self.seen_trips.keys() <= self.half_days
+        assert len(telegram.sent) == DRAWS + HIKES + TRIPS + self.others, telegram.calls
+        half_days, hikes = (self.chosen[what].total() for what in "th")
+        assert self.trips["none"] <= (TRIPS + half_days) // 20, self.trips
         assert not telegram.pictures, "a picture whose text never came"
         climbs = len(self.climbed)
-        assert sum(self.maps.values()) == HIKES + climbs and telegram.calls["sendPhoto"] == HIKES + climbs + 1, (
-            telegram.calls,
-            self.maps,
-        )
-        without = HIKES // len(ALLOWED) + list(self.climbed.values()).count(NO_PICTURES)
+        maps = HIKES + climbs + hikes
+        assert (sum(self.maps.values()), telegram.calls["sendPhoto"]) == (maps, maps + 1), (telegram.calls, self.maps)
+        without = HIKES // len(ALLOWED) + [*self.climbed.values(), *self.chosen["h"].elements()].count(NO_PICTURES)
         assert (self.maps["none"], self.maps["lost"]) == (without, 1), self.maps
         assert sum(self.climbs.values()) == climbs, (self.climbs, climbs)
         hour = datetime.now(
@@ -989,9 +1256,13 @@ class Proof:
         assert climbs > TRIPS // 20 or 13 <= hour < 18, climbs
         assert telegram.uploads.pop(forgotten) == 2 and set(telegram.uploads.values()) == {1}, telegram.uploads.values()
         open_ = self.hikes.keys() - self.shut - self.named
-        assert self.seen_hikes.keys() == open_, f"never drawn: {open_ - self.seen_hikes.keys()}"
+        dry = open_ - self.flooded
+        assert self.seen_hikes.keys() == dry, f"never drawn: {dry - self.seen_hikes.keys()}"
+        assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(open_ - self.named_by_the_park)}, round_
+        assert len(self.half_days) - 12 <= round_["half days"] <= len(self.half_days), round_  # a few need daylight
+        assert all(self.passed[why] for why in ("closed", "noticed", "weather")), self.passed
         report("1,000 stations", f"in {len(ALLOWED)} chats: none repeated one of its chat's last {REMEMBERED}")
-        report("Which", f"{len(self.seen_stations)} of the {len(self.stations)} came up")
+        report("Which", f"{len(self.seen_stations)} of the {len(self.worth)} worth a trip came up, and no other")
         report("Places", f"{places} of the {len(self.places)} came up, all within 15 minutes on foot")
         report(
             "Closed",
@@ -1014,6 +1285,7 @@ class Proof:
         )
         report("In fine weather", f"{fine.get(0, 0)} for today and {fine.get(1, 0)} for tomorrow, all down before dark")
         report("In storms", "thunder today and tomorrow noon: each hike is for tomorrow, and down by noon")
+        report("In one district", f"thunder on all three days: never {'、'.join(self.flooded)}, which is there")
         report("In a typhoon", "no hike, and none while the forecast can't be read; stations still come up")
         report(
             "Closed trails", f"never {'、'.join(sorted(self.shut | self.named))}; each message says that nobody checked"
@@ -1028,14 +1300,43 @@ class Proof:
         )
         report(
             f"{TRIPS} half days",
-            f"at {len(self.seen_trips)} stations, {self.trips['with a restaurant']} with a restaurant and "
-            f"{self.trips['with a night market']} with a night market; none had a place that Google calls closed, and "
-            f"{self.trips['none']} times all was closed",
+            f"at {len(self.seen_trips)} stations, and {half_days} near one that somebody chose: "
+            f"{self.trips['with a restaurant']} with a restaurant and {self.trips['with a night market']} with a night "
+            f"market; none had a place that Google calls closed, and {self.trips['none']} times all was closed",
         )
         report(
             "With a hike",
             f"{climbs} of them, on {len(self.climbs)} hikes; {self.trips['with a hike and a restaurant']} "
             "have a restaurant that is open between the hike and the last bus home",
+        )
+        bare, its_own = (
+            sum(not here for here in of.values())
+            for of in ({n: s["walks"] for n, s in self.stations.items()}, self.own)
+        )
+        report(
+            "Choosing",
+            f"/mrt, typed or tapped, gives the lines, and their {buttons} buttons open all {len(self.stations)} "
+            f"stations in the same message; {bare} of them say that there's no place to recommend",
+        )
+        report(
+            "Nearest hike",
+            f"from each station in fine weather and in a storm: one of its own at {len(self.stations) - its_own}, and "
+            "from the others with the ride there, and no nearer one on the same line",
+        )
+        report(
+            "Nearest half day",
+            f"from each station: its own at {len(self.half_days)} if it's open, and from the others as for a hike",
+        )
+        report(
+            "Passed over",
+            f"a nearer hike that is closed {self.passed['closed']} times, one in a new notice "
+            f"{self.passed['noticed']}, one in thunder {self.passed['weather']}, and a station with nothing at that "
+            f"hour {self.passed['not then']}: each message said which, and why",
+        )
+        report(
+            "A bit farther",
+            f"from 象山, 劍潭 and 頂溪 all {round_['頂溪']} open hikes, and from 頂溪 {round_['half days']} half days: "
+            "each once, the nearest first, and then from the start again",
         )
         report(
             "Google",
@@ -1065,7 +1366,7 @@ def inside() -> int:
     try:
         assert no_way_out(), "the bot's network reaches the internet"
         Proof(telegram, outdoors, maps).run()
-    except AssertionError, KeyError, StopIteration:
+    except AssertionError, KeyError, StopIteration, ValueError:
         print("WRONG\n" + traceback.format_exc(), flush=True)
         return 1
     print("DONE", flush=True)

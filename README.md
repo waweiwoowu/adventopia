@@ -2,7 +2,8 @@
 
 **A little utopia filled with adventures.**
 
-A Telegram bot for when you want to go out and don't know where: tap once, and chance decides.
+A Telegram bot for when you want to go out and don't know where: tap once, and chance decides. Or choose a metro
+station yourself, and get a hike or half a day there.
 
 The name is *adventure* and *utopia*: a little world where any day off can become an adventure.
 
@@ -18,8 +19,9 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 
 營業時間沒有查，出發前請看 Google 地圖。
 
-[ 🎲 再抽一站 ]  [ 🔄 換別的景點 ]
-[ 🍜 附近吃什麼 ]
+[ 🧭 半日遊 ]  [ ⛰️ 最近的山 ]
+[ 🔄 換別的景點 ]  [ 🍜 附近吃什麼 ]
+[ 🎲 再抽一站 ]  [ 🚇 選一站 ]
 ```
 
 `/hike` gives a hike on Taipei's hills, with a map of the way, when to go and how to get there:
@@ -64,7 +66,31 @@ what won't wait:
 [ 🎲 再抽半日遊 ]  [ 🍜 附近吃什麼 ]
 ```
 
-- **Only stations worth a trip:** about 90 of the 155, each with two good places or a great one.
+`/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
+and its 🧭 and ⛰️ give half a day and a hike there. If the station has none of its own, you get the nearest, and the way
+there. This is ⛰️ 最近的山 at 頂溪:
+
+```
+⛰️ 仙跡岩
+大石上的凹痕，傳說是呂洞賓的腳印。
+
+📅 今天 12/27（日）
+🕘 最晚 15:10 起登，天黑前下山（日落 17:12）
+🌧 降雨機率 12–15 20% · 15–18 10%
+
+去：🟠 頂溪 O04 → 🟢 景美 G05（5 站，轉乘 1 次）
+走：景興路登山口 → 仙跡岩
+回：🟤 萬芳醫院 BR04
+3.5 公里 · 爬升 140 公尺 · 約 1 小時 30 分，含休息
+
+📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
+
+[ ⛰️ 再遠一點 ]  [ 🗺 看路線 ]
+[ 🚇 怎麼去 ]
+```
+
+- **Chance draws only stations worth a trip:** about 90 of the 155, each with two good places or a great one. With
+  `/mrt` you can choose any of the 155.
 - **26 hikes,** made of 61 of the city's 154 trails. Each begins and ends at a metro station, or at a stop of a bus that
   runs all day, every day.
 - **A map in the message:** the way, its stops in order, the other paths, and a line for every 20 metres up. It's a
@@ -79,7 +105,10 @@ what won't wait:
   something to eat where it ends.
 - **The last bus home:** for a hike that ends at a bus stop, it says when the last bus leaves its first stop, on the day
   of the week when that's earliest. It comes by the hike's stop later than that.
-- **No repeats:** a chat doesn't get any of its last 20 stations again, nor any of its last 10 hikes.
+- **A hike and half a day from every station:** 25 have a hike of their own, and 88 half a day. From the others it takes
+  the nearest, by the stops, the changes and the bus up the hill, and 再遠一點 gives the next nearest. The rules for
+  weather and daylight are the same. If it leaves out a nearer one, it says which and why.
+- **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
   stations and hikes, and each person's language, and nothing else. Google gets only the names and points of the places,
@@ -123,7 +152,9 @@ uv run --no-sync python scripts/prove.py
 This builds the image and starts it on a network with no way out, next to a stand-in for Telegram, the weather office,
 the city's and the park's notices, and Google, which writes and taps as people would. It checks 1,000 stations, 750 hikes
 in fine weather and storms, a typhoon, no forecast, no answer from the park or from Google, 500 half days, Google's free
-limit, buttons that are gone, three restarts, and that strangers get no answer, in about 30 seconds. The first run takes longer, since it downloads what the image is made of.
+limit, every button of `/mrt`, the nearest hike and half day from each station, buttons that are gone, three restarts,
+and that strangers get no answer, in about 45 seconds. The first run takes longer, since it downloads what the image is
+made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 

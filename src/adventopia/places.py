@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib.resources import files
 
@@ -30,6 +31,11 @@ def line_of(code: str) -> str:
     return re.sub(r"\d.*", "", code)
 
 
+def worth_a_trip(stars: Iterable[int]) -> bool:
+    """Whether places with these stars are enough to go to a station for: one with 3, or two with 2."""
+    return sum(each - 1 for each in stars) >= 2
+
+
 @dataclass(frozen=True)
 class Place:
     id: str
@@ -53,13 +59,21 @@ class Station:
         """What the bot remembers it by, and what its buttons carry."""
         return self.codes[0]
 
+    @property
+    def worth(self) -> bool:
+        return worth_a_trip(place.stars for place, _ in self.walks)
+
 
 @dataclass(frozen=True)
 class Places:
-    stations: dict[str, Station]  # by key
-    of: int  # how many stations there are, with the ones that aren't worth a trip
+    stations: dict[str, Station]  # by key: all there are
     closed: dict[str, str]  # what the sources mark as closed, by id: left out
     sources: tuple[dict[str, str], ...]  # name, english, url, licence, date
+
+    @property
+    def worth(self) -> list[Station]:
+        """The stations worth a trip, which chance draws from."""
+        return [station for station in self.stations.values() if station.worth]
 
 
 def load(text: str | None = None) -> Places:
@@ -74,4 +88,4 @@ def load(text: str | None = None) -> Places:
         )
         for station in data["stations"]
     ]
-    return Places({s.key: s for s in stations}, data["of"], dict(data["closed"]), tuple(data["sources"]))
+    return Places({s.key: s for s in stations}, dict(data["closed"]), tuple(data["sources"]))

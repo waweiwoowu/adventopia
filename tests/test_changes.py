@@ -32,7 +32,9 @@ def test_nothing_to_say_about_dates_a_walks_minutes_or_a_few_metres(places: Any,
 
 
 def test_a_place_closes_opens_goes_and_comes(places: Any) -> None:
-    closes, goes = places["places"].pop(0), places["places"].pop(0)
+    needed = {id for station in places["stations"] if len(station["walks"]) < 4 for id, _ in station["walks"]}
+    closes, goes = [place for place in places["places"] if place["id"] not in needed][:2]
+    places["places"] = [place for place in places["places"] if place not in (closes, goes)]
     places["closed"].append([closes["id"], closes["name"]])
     now = stations_and_places(PLACES, places)
     assert len(now) == 2 and now[0].startswith("- **Closed") and now[0].endswith(f" {closes['name']}")
@@ -42,9 +44,17 @@ def test_a_place_closes_opens_goes_and_comes(places: Any) -> None:
 
 
 def test_a_station_is_not_worth_a_trip_any_more(places: Any) -> None:
-    name = places["stations"].pop(0)["name"]
-    assert stations_and_places(PLACES, places) == [f"- **Stations not worth a trip any more:** {name}"]
-    assert stations_and_places(places, PLACES) == [f"- **Stations worth a trip now:** {name}"]
+    station = next(one for one in places["stations"] if len(one["walks"]) == 2)
+    station["walks"] = []
+    assert stations_and_places(PLACES, places) == [f"- **Stations not worth a trip any more:** {station['name']}"]
+    assert stations_and_places(places, PLACES) == [f"- **Stations worth a trip now:** {station['name']}"]
+
+
+def test_a_new_station(places: Any) -> None:
+    gone = next(one for one in places["stations"] if not one["walks"])
+    places["stations"].remove(gone)
+    assert stations_and_places(places, PLACES) == [f"- **New stations:** {gone['name']}"]
+    assert stations_and_places(PLACES, places) == [f"- **Stations that are gone:** {gone['name']}"]
 
 
 def test_a_hike_is_left_out_and_comes_back(hikes: Any) -> None:

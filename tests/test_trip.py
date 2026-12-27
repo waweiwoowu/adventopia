@@ -7,16 +7,30 @@ from typing import Any
 
 import pytest
 
-from adventopia import texts
+from adventopia import draw, texts
 from adventopia.google import Google, Hours, Restaurant, Silent
 from adventopia.hikes import load as load_hikes
+from adventopia.metro import Ride, Way
 from adventopia.outside import News
 from adventopia.places import NIGHT_MARKET, Place, Station, load
-from adventopia.trip import ASKED, BY_LIGHT, HALF_DAY, LONGEST, STATIONS, Climb, Trip, climb, setting_off, trip, visit
+from adventopia.trip import (
+    ASKED,
+    BY_LIGHT,
+    HALF_DAY,
+    LONGEST,
+    STATIONS,
+    Climb,
+    Trip,
+    climb,
+    has_one,
+    setting_off,
+    trip,
+    visit,
+)
 from adventopia.when import DARK
 from tests.weather import MONDAY, forecast  # 9:00 on 2 November 2026; the sun sets at 17:13
 
-ALL = load().stations
+ALL = {station.key: station for station in load().worth}
 HIKES = load_hikes().hikes
 FINE = News(forecast(), (), (), ())
 LINK = "https://maps.google.com/?cid=1"
@@ -54,7 +68,7 @@ def go(*kinds: str, google: Google | None = None, now: datetime = MONDAY, stars:
     """A half day at a station with a place of each of these kinds: "0", "1" and so on."""
     walks = tuple((place(f"{i}", kind, stars), i + 1) for i, kind in enumerate(kinds))
     station = Station("雙連", "Shuanglian", ("R12",), walks)
-    return asyncio.run(trip([station], [], now, google))
+    return asyncio.run(trip([station], now, google))
 
 
 @pytest.mark.parametrize(
@@ -153,18 +167,43 @@ def test_a_mistake_in_the_bot_is_not_taken_for_a_silent_google() -> None:
 def many(times: int, now: datetime, recent: Sequence[str] = ()) -> list[Trip]:
     """Half days at any of the stations, without Google."""
 
-    async def draw() -> list[Trip | None]:
-        return [await trip(ALL.values(), recent, now, None) for _ in range(times)]
+    async def trips() -> list[Trip | None]:
+        return [await trip(draw.order(ALL.values(), recent), now, None) for _ in range(times)]
 
-    found = [one for one in asyncio.run(draw()) if one is not None]
+    found = [one for one in asyncio.run(trips()) if one is not None]
     assert len(found) == times
     return found
 
 
 def test_it_gives_up_after_a_few_stations_and_a_few_questions() -> None:
     google = Fake(())
-    assert asyncio.run(trip(ALL.values(), [], MONDAY, google)) is None
+    assert asyncio.run(trip(ALL.values(), MONDAY, google)) is None
     assert 0 < google.asked <= STATIONS * ASKED
+
+
+def test_the_first_station_that_has_something_for_that_time() -> None:
+    def at(name: str, *kinds: str) -> Station:
+        return Station(name, name, (name,), tuple((place(f"{name}{kind}", kind), 1) for kind in kinds))
+
+    stations = [at("R1"), at("R2", "park", "museum"), at("R3", "street", "temple"), at("R4", "street", "market")]
+
+    def first(now: datetime, google: Google | None = None) -> str:
+        found = asyncio.run(trip(stations, now, google))
+        assert found is not None
+        return found.station.name
+
+    assert (first(clock(9)), first(clock(16, 30))) == ("R2", "R3")  # which is too late for a park or a museum
+    closed = Fake({"R2park": (), "R2museum": (), "R3street": (), "R3temple": ()})
+    assert first(clock(9), closed) == "R4"
+
+
+def test_which_stations_have_a_half_day_at_some_hour() -> None:
+    day = MONDAY.replace(hour=0)
+    for station in load().stations.values():
+        hours = (trip([station], day + timedelta(hours=hour), None) for hour in range(24))
+        found = [asyncio.run(one) for one in hours]
+        assert has_one(station) == (station.worth and any(found)), station.name
+    assert not has_one(Station("X", "X", ("R1",), ((place("1", NIGHT_MARKET, 3), 1),)))  # one idea, not two
 
 
 def test_a_chats_recent_stations_do_not_come() -> None:
@@ -298,6 +337,25 @@ def test_a_half_day_in_english_for_tomorrow_without_google() -> None:
         "In any order: what closes first is at the top.",
         "Opening hours aren't checked: look at Google Maps before you go.",
     ]
+
+
+def test_a_half_day_near_the_station_that_somebody_chose() -> None:
+    found = go("street", "temple")
+    assert found is not None
+    chosen, near = Station("石牌", "Shipai", ("R19",), ()), Station("芝山", "Zhishan", ("R17",), ())
+    here, one, more = (Way(chosen, Ride(*ride)) for ride in ((0, 0), (1, 1), (7, 2)))
+    assert texts.trip(found, "zh", here) == texts.trip(found, "zh")
+    assert bare(texts.trip(found, "zh", one, near))[1:5] == [
+        "🔴 淡水信義線 R12",
+        "🚇 從石牌：1 站，轉乘 1 次",
+        "本來是芝山，但這段時間沒有適合的景點。",
+        "",
+    ]
+    assert bare(texts.trip(found, "en", one, near))[2:4] == [
+        "🚇 From Shipai 石牌: 1 stop, 1 change",
+        "It would have been Zhishan 芝山, but nothing there suits that time.",
+    ]
+    assert bare(texts.trip(found, "en", more))[2:4] == ["🚇 From Shipai 石牌: 7 stops, 2 changes", ""]
 
 
 def test_a_half_day_with_a_hike_in_chinese() -> None:

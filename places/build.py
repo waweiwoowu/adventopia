@@ -1,4 +1,4 @@
-"""Writes src/adventopia/places.json: the stations worth a trip, and the places within 15 minutes on foot.
+"""Writes src/adventopia/places.json: the stations, and the places within 15 minutes on foot.
 
     uv run --no-sync python places/build.py [--fresh] [--unattended]
 
@@ -9,9 +9,10 @@ It takes
 - what only a person can say from places/review.csv: which sights are worth it, what they are called, the doubles.
 
 In review.csv, stars are 3 for a place that is worth the trip by itself, 2 for one that is good to see when you're
-there, and 0 for one that is left out; the note says why. A station is worth a trip with one 3, or two 2s. A sight that
-isn't in the file yet is listed and left out. So is one that its source marks as closed, for as long as the source says
-so: rate it as if it were open. Fill in point ("latitude longitude") only where the source's own is wrong.
+there, and 0 for one that is left out; the note says why. A station is worth a trip with one 3, or two 2s. Chance draws
+only those, but all are in places.json, since people can also choose one. A sight that isn't in the file yet is listed
+and left out. So is one that its source marks as closed, for as long as the source says so: rate it as if it were open.
+Fill in point ("latitude longitude") only where the source's own is wrong.
 
 It needs Docker. What it downloads and makes stays in .cache (1.7 GB); --fresh gets it all again, which takes two or
 three minutes. If a step fails, places.json stays as it was. places/hikes.py makes the hikes, on the same map.
@@ -43,7 +44,7 @@ from typing import Any
 import osmium
 from osmium.filter import IdFilter, KeyFilter
 
-from adventopia.places import KINDS, LINES, line_of
+from adventopia.places import KINDS, LINES, line_of, worth_a_trip
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".cache"
@@ -344,9 +345,9 @@ def main() -> None:
     good = {id: row for id, row in review.items() if row.stars and id in by_id and id not in closed}
     for station in stations:
         station.walks = {id: minutes for id, minutes in station.nearest_first() if id in good}
-    worth = [station for station in stations if sum(good[id].stars - 1 for id in station.walks) >= 2]
-    worth.sort(key=lambda station: min((list(LINES).index(line_of(code)), code) for code in station.codes))
-    shown = sorted({id for station in worth for id in station.walks})
+    stations.sort(key=lambda station: min((list(LINES).index(line_of(code)), code) for code in station.codes))
+    shown = sorted({id for station in stations for id in station.walks})
+    worth = [station for station in stations if worth_a_trip(good[id].stars for id in station.walks)]
 
     write(
         OUTPUT,
@@ -369,7 +370,6 @@ def main() -> None:
                     "date": map_made[:10],
                 },
             ],
-            "of": len(stations),
             "stations": [
                 {
                     "name": station.name,
@@ -377,7 +377,7 @@ def main() -> None:
                     "codes": sorted(station.codes),
                     "walks": list(station.walks.items()),
                 }
-                for station in worth
+                for station in stations
             ],
             "places": [
                 {
@@ -394,7 +394,7 @@ def main() -> None:
             "closed": sorted(closed.items()),
         },
     )
-    print(f"{OUTPUT.relative_to(ROOT)}: {len(worth)} of {len(stations)} stations, with {len(shown)} places")
+    print(f"{OUTPUT.relative_to(ROOT)}: {len(stations)} stations, {len(worth)} worth a trip, with {len(shown)} places")
     print(f"Marked as closed, so left out: {', '.join(sorted(closed.values())) or 'none'}")
     gone = [f"{row.name} ({id})" for id, row in review.items() if row.stars and id not in reached]
     print(f"In review.csv, but gone from the sources or too far: {', '.join(gone) or 'none'}")

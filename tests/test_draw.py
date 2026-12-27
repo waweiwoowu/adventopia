@@ -13,7 +13,7 @@ from adventopia.places import Place, load
 from adventopia.when import DARK, RAIN, STORM, WARNING, Alert
 from tests.weather import MONDAY, forecast
 
-STATIONS = load().stations
+STATIONS = {station.key: station for station in load().worth}
 HIKES = load_hikes().hikes
 OPEN = {hike.id for hike in HIKES.values() if not hike.closed}
 ROCKY = {hike.id for hike in HIKES.values() if hike.note}
@@ -26,15 +26,20 @@ def test_a_draw_is_never_one_of_the_recent_stations() -> None:
 
 def stations(recent: Sequence[str] = (), times: int = 2000) -> set[str]:
     """The keys of what may come up."""
-    drawn = [draw.station(STATIONS.values(), recent) for _ in range(times)]
-    return {station.key for station in drawn if station}
+    return {draw.order(STATIONS.values(), recent)[0].key for _ in range(times)}
 
 
-def test_when_only_recent_stations_are_left_the_oldest_comes_and_none_if_there_are_none() -> None:
+def test_when_only_recent_stations_are_left_the_oldest_comes_first() -> None:
     first, second, *others = STATIONS
     assert stations([first, *others, second], times=50) == {second}
     assert stations([*others, first], times=50) == {second}
-    assert draw.station([], [first]) is None
+    order = [station.key for station in draw.order(STATIONS.values(), [first, second])]
+    assert order[-2:] == [second, first] and sorted(order) == sorted(STATIONS)
+
+
+def test_a_station_without_a_place_has_one_empty_page() -> None:
+    empty = [station for station in load().stations.values() if not station.walks]
+    assert empty and all((draw.pages(one), draw.page(one, 7, 0)) == (1, []) for one in empty)
 
 
 def test_the_pages_have_each_place_once() -> None:
@@ -167,6 +172,32 @@ def test_the_words_for_the_parks_notices(words: str, ids: set[str]) -> None:
     known = news(park=(notice(words, 1),))
     hikes = [replace(hike, closed=None) for hike in HIKES.values()]
     assert {hike.id for hike in hikes if draw.hike([hike], [], MONDAY, known) is None} == ids
+
+
+def test_the_first_of_some_hikes_in_their_order() -> None:
+    hikes = [HIKES[id] for id in ("xiangshan", "jinmianshan", "hushan", "maokong")]  # closed, and rocky
+
+    def first(news: News) -> tuple[str, bool] | None:
+        outing = draw.first_hike(hikes, MONDAY, news)
+        return (outing.hike.id, outing.wet) if outing else None
+
+    assert first(news()) == ("jinmianshan", False)
+    assert first(news(notices=(notice("金面山步道封閉", 1),))) == ("hushan", False)
+    assert first(news(rain=range(0, 96, 3))) == ("hushan", True)  # rocks are no place for the rain
+    assert first(news(storm=range(0, 96, 3))) is None is first(replace(news(), forecast=None))
+    # A dry one comes before a nearer one in the rain.
+    wet = {**dict.fromkeys(("信義區", "內湖區"), forecast(rain=range(0, 96, 3))["信義區"])}
+    assert first(replace(news(), forecast={**forecast(), **wet})) == ("maokong", False)
+
+
+def test_what_is_against_a_hike() -> None:
+    hill = HIKES["hushan"]
+    for closed, why in ((1, draw.WEATHER), (2, CLOSED)):  # days from now: until the day after tomorrow counts
+        there = replace(hill, closed=MONDAY.date() + timedelta(days=closed))
+        assert draw.why_not(there, MONDAY, news()) == why
+    assert draw.why_not(hill, MONDAY, news(notices=(notice("虎山步道封閉", 13),))) == draw.NOTICED
+    assert draw.why_not(hill, MONDAY, news(notices=(notice("虎山步道封閉", 15),))) == draw.WEATHER
+    assert draw.why_not(HIKES["hengling"], MONDAY, news(park=(notice("橫嶺古道封閉", 1),))) == draw.NOTICED
 
 
 def test_a_long_closure_ends() -> None:

@@ -38,10 +38,21 @@ A Telegram bot in Docker that draws a station:
 - **The last bus home:** the timetable says when it leaves its first stop. The meal is before that.
 - **Without a key, or if Google is silent,** it still draws, and says that nobody checked the hours.
 
+## Fourth piece
+
+`/mrt` is for when you know the station: choose a line, then a station, all in one message.
+
+- **The same message as from `/draw`,** with two more buttons: 🧭 half a day and ⛰️ a hike.
+- **Every station has both:** 88 of the 155 have half a day of their own, and 25 a hike. The others give the nearest, and
+  say how many stops and changes it is.
+- **Nearest** counts the stops, the changes and the bus up the hill. 再遠一點 gives the next nearest.
+- **The same rules for weather, daylight and notices.** If a nearer one is out, it says which and why.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
 - 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
+- From each of the 155 stations, the buttons give a hike and half a day.
 - A stranger gets no answer.
 - It still draws after a restart, and without its data sources.
 
