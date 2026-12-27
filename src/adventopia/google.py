@@ -31,6 +31,7 @@ MORE = ("primaryType", "primaryTypeDisplayName", "googleMapsUri")
 PATIENCE = 8  # seconds, since somebody waits
 AROUND = 300  # metres from our point to Google's: a street or a park is large
 NEAR = 500  # metres from the last place to the meal
+FROZEN = re.compile("冷凍|frozen", re.IGNORECASE)  # in a shop's name: one cooks that at home
 ALIKE = 0.7  # how much of two names must be the same, or Google found something else there
 
 type Hours = tuple[tuple[datetime, datetime], ...]  # from when until when, in the next seven days; () if never
@@ -66,7 +67,8 @@ class Google:
         return None
 
     async def restaurants(self, at: Point) -> tuple[Restaurant, ...]:
-        """Up to twenty near a point, those that most people go to."""
+        """Up to twenty near a point, those that most people go to. Google counts shops with frozen food too, and says
+        whether one can eat there only for a higher price than the hours, so their names must do."""
         circle = {"center": {"latitude": at[0], "longitude": at[1]}, "radius": NEAR}
         question = {"includedPrimaryTypes": ["restaurant"], "locationRestriction": {"circle": circle}}
         return tuple(
@@ -78,6 +80,7 @@ class Google:
                 hours=read_hours(found),
             )
             for found in await self._ask("searchNearby", FIELDS + MORE, question)
+            if not FROZEN.search(found["displayName"]["text"])
         )
 
     async def _ask(self, search: str, fields: tuple[str, ...], question: dict[str, Any]) -> list[dict[str, Any]]:

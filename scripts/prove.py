@@ -370,6 +370,7 @@ class Outdoors:
 
 DAY, LONG, ALWAYS, UNKNOWN, SHUT, ANOTHER = "9-17", "10-22", "always", "unknown", "shut", "another"
 RESTAURANT = {DAY: "早午餐", LONG: "好吃麵店", UNKNOWN: "神秘小館", SHUT: "歇業食堂"}
+FROZEN = "阿琴水餃 - 眷村口味冷凍水餃專賣店"  # nothing to eat there, though Google calls it a restaurant
 
 
 class Maps:
@@ -398,7 +399,7 @@ class Maps:
             found = [self._place("某某停車場" if hours == ANOTHER else name.replace("臺", "台"), hours)]
         else:
             assert search == "searchNearby" and 0 < where["circle"]["radius"] <= 1000, (search, where)
-            found = [self._place(name, hours) for hours, name in RESTAURANT.items()]
+            found = [self._place(FROZEN, LONG), *(self._place(name, hours) for hours, name in RESTAURANT.items())]
         return json.dumps({"places": found}).encode()
 
     def _place(self, name: str, hours: str) -> dict[str, Any]:

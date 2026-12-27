@@ -148,6 +148,21 @@ def test_the_restaurants_near_a_place(api: Api) -> None:
 
 
 @pytest.mark.parametrize(
+    ("name", "a_meal"),
+    [
+        ("阿琴水餃 - 眷村口味冷凍水餃專賣店", False),
+        ("好食光｜冷凍調理包", False),  # it says so only after the name
+        ("Ben's Frozen Dumplings", False),
+        ("阿琴水餃", True),
+        ("凍蒜小吃店", True),
+    ],
+)
+def test_frozen_food_is_no_meal(api: Api, name: str, a_meal: bool) -> None:
+    api.places = [found(name, TUESDAY, googleMapsUri="https://maps.google.com/?cid=1")]
+    assert len(ask(api, "restaurants", MUSEUM.at)) == a_meal
+
+
+@pytest.mark.parametrize(
     "places",
     [
         [{"businessStatus": "OPERATIONAL"}],
