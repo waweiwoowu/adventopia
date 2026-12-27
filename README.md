@@ -95,7 +95,7 @@ and for a slip such as 丁溪 it offers similar names.
 
 - **Chance draws only stations worth a trip:** about 90 of the 155, each with two good places or a great one. With
   `/mrt` you can choose any of the 155.
-- **37 hikes,** 26 in Taipei and eleven in New Taipei, made of 79 of the two cities' trails. Each begins and ends at a
+- **38 hikes,** 26 in Taipei and twelve in New Taipei, made of 79 of the two cities' trails. Each begins and ends at a
   metro station, or at a stop with a bus all day, every day.
 - **A map in the message:** the way, its stops in order, the other paths, and a line for every 20 metres up. It's a
   picture, so your phone still has it on a hill without signal, once you have opened it.
@@ -109,7 +109,7 @@ and for a slip such as 丁溪 it offers similar names.
   something to eat where it ends.
 - **The last bus home:** for a hike that ends at a bus stop, it says when the last bus leaves its first stop, on the day
   of the week when that's earliest. It comes by the hike's stop later than that.
-- **A hike and half a day from every station:** 35 have a hike of their own, and 88 half a day. From the others it takes
+- **A hike and half a day from every station:** 37 have a hike of their own, and 88 half a day. From the others it takes
   the nearest, by the stops, the changes and the bus up the hill, and 再遠一點 gives the next nearest. The rules for
   weather and daylight are the same. If it leaves out a nearer one, it says which and why.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.

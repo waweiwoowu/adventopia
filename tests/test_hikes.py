@@ -62,12 +62,14 @@ def test_each_hike_is_a_few_hours_and_not_a_mountain() -> None:
 
 def test_each_has_the_words_for_the_lists_of_its_cities() -> None:
     for hike in HIKES.hikes.values():
-        assert hike.trails and hike.districts, hike.name
+        assert hike.districts, hike.name
         assert all(re.fullmatch(rf"({TAIPEI_CITY}|{NEW_TAIPEI})\w\w區", district) for district in hike.districts)
         assert bool(hike.notices) == (TAIPEI_CITY in hike.cities), hike.name
         assert bool(hike.closures) == (NEW_TAIPEI in hike.cities), hike.name
         assert bool(hike.scenic) == any(trail.startswith("A15011000H_") for trail in hike.trails), hike.name
     assert {city for hike in HIKES.hikes.values() for city in hike.cities} == {TAIPEI_CITY, NEW_TAIPEI}
+    # The city mends this one, but has no number for it.
+    assert [hike.id for hike in HIKES.hikes.values() if not hike.trails] == ["waiwazishan"]
 
 
 def test_each_begins_and_ends_at_a_metro_station_or_a_bus_that_often_goes_there() -> None:
