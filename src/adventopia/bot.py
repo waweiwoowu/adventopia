@@ -484,9 +484,9 @@ class Bot:
         return InlineKeyboardMarkup(rows)
 
     def _planned(self, idea: str, then: Then, language: str) -> InlineKeyboardMarkup:
-        """What stands below a plan. If its hike or station is gone from the data, one can only cancel it."""
+        """What stands below a plan. If its hike or station is gone from the data, one can't change it."""
         says, what = SAYS[language], self._what(*idea.split(":"))
-        rows = [[_button(says["cancel"], plan.on(f"z:{idea}", then))]]
+        rows = [[_button(says["cancel"], plan.on(f"z:{idea}", then))], [_button(says["see_plans"], "q")]]
         if what is not None:
             rows[0].insert(0, _button(says["change_plan"], plan.on(f"e:{idea}", then)))
             rows.insert(0, _hike_links(what, language) if isinstance(what, Hike) else [_food(what, language)])
@@ -574,8 +574,8 @@ class Bot:
             await message.reply_text(text, reply_markup=self._planned(idea, then, language))
         elif isinstance(found, str) or _day_of(found) != day:  # it's too late for one today
             text, days = self._not_that_day(idea, then, found if isinstance(found, str) else "now", language)
-            cancel = [_button(says["cancel"], plan.on(f"z:{idea}", then))]
-            await message.reply_text(text, reply_markup=InlineKeyboardMarkup([*days.inline_keyboard, cancel]))
+            last = [_button(says["cancel"], plan.on(f"z:{idea}", then)), _button(says["see_plans"], "q")]
+            await message.reply_text(text, reply_markup=InlineKeyboardMarkup([*days.inline_keyboard, last]))
         else:
             await self._send(message, found, idea, Then(day), language)
 
@@ -623,7 +623,8 @@ class Bot:
             return
         self.store.cancel(chat, number)
         await update.callback_query.answer(says["cancelled"])
-        await _swap(message, InlineKeyboardMarkup([[_button(says["undo"], plan.on(f"r:{idea}", Then(day, number)))]]))
+        undo = _button(says["undo"], plan.on(f"r:{idea}", Then(day, number)))
+        await _swap(message, InlineKeyboardMarkup([[undo], [_button(says["see_plans"], "q")]]))
         await self._relist(chat, context)
 
     async def _undo(self, update: Update, context: Context) -> None:

@@ -629,7 +629,7 @@ SAYS_OF_PLANS = {
         "cancel": "❌ 取消計畫",
         "cancelled": "❌ 取消了。",
         "undo": "↩️ 已取消 · 復原",
-        "see": "📌 看計畫",
+        "see": "📌 看所有計畫",
         "title": "📌 計畫",
         "none": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
         "more": "……還有 {} 個，日子更晚。",
@@ -651,7 +651,7 @@ SAYS_OF_PLANS = {
         "cancel": "❌ Cancel the plan",
         "cancelled": "❌ Cancelled.",
         "undo": "↩️ Cancelled · undo",
-        "see": "📌 See the plans",
+        "see": "📌 See all plans",
         "title": "📌 Plans",
         "none": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
         "more": "… and {} more, for later days.",
@@ -938,14 +938,15 @@ class Proof:
 
     def check_the_day(self, number: int, day: date | None) -> None:
         """That each button that brings another idea does so for the same day, and for the plan that somebody is
-        changing. Below a plan there is none: one can only change or cancel it."""
+        changing. Below a plan there is none: one can only change or cancel it, or see them all."""
         message = self.telegram.sent[number]
         carried = [button["callback_data"] for button in message["buttons"].values() if "url" not in button]
         idea = self.idea(number)
         assert (self.found(idea) or [""])[0] == self.about(number), (idea, message["text"])
         if day is not None and self.changing is None and (its := self.planned_as(message["chat"], idea, day)):
             planned, _ = self.agreed[message["chat"]][its]
-            assert carried == [f"{does}:{planned}@{day:%Y%m%d}~{its}" for does in "ez"], (carried, planned, its)
+            does = [f"{does}:{planned}@{day:%Y%m%d}~{its}" for does in "ez"]
+            assert carried == [*does, "q"], (carried, planned, its)
             return
         [asks] = [data for data in carried if data.startswith("p:")]
         assert asks.endswith(self.then()) and "@" not in asks, asks
@@ -971,7 +972,7 @@ class Proof:
             return [*all_, SAYS_OF_A_DAY[language]["plan"]]
         if self.changing is None:
             if self.planned_as(chat, idea, day):
-                return [*links, says["change"], says["cancel"]]
+                return [*links, says["change"], says["cancel"], says["see"]]
             return [*all_, says["keep"], says["move"]]
         old = self.agreed[chat][self.changing]
         name = (self.found(old[0]) or ("", ""))[language == "en"]
@@ -1656,7 +1657,8 @@ class Proof:
         idea, day = self.agreed[chat].pop(its)
         assert data == f"z:{idea}@{day:%Y%m%d}~{its}" and said == says["cancelled"], (data, said)
         undo = {"text": says["undo"], "callback_data": f"r{data[1:]}"}
-        assert self.telegram.sent[number]["rows"] == [[undo]], self.telegram.sent[number]["rows"]
+        see = {"text": says["see"], "callback_data": "q"}
+        assert self.telegram.sent[number]["rows"] == [[undo], [see]], self.telegram.sent[number]["rows"]
         self.check_the_last_list(chat)
         self.done["cancelled"] += 1
         return idea, day, its
@@ -1797,6 +1799,7 @@ class Proof:
             shown = list(self.plans_of(chat))[:SHOWN]
             opened = [self.open(number, person, its) for its in {self.agreed[chat][n][0][0]: n for n in shown}.values()]
             one, other = random.choice(opened), random.choice(opened)
+            number = self.goes_back(one, person)
             self.undoes(one, person, self.cancels(one, person))
 
             _, day = its = self.agreed[chat][self.number_of(other)]
@@ -1865,6 +1868,15 @@ class Proof:
         self.lists[chat] = number, language = len(self.telegram.sent), self.language[person]
         self.check_the_plans(number, language)
         return number
+
+    def goes_back(self, number: int, person: int) -> int:
+        """Taps 📌 below a plan. Gives the number of the list that comes, which is the one that changes from then on."""
+        self.lists[self.telegram.sent[number]["chat"]] = new, language = (
+            self.brings(number, person, "q"),
+            self.language[person],
+        )
+        self.check_the_plans(new, language)
+        return new
 
     def plans_of(self, chat: int) -> dict[int, tuple[str, date]]:
         """By their numbers, in the order of the list."""
@@ -1973,8 +1985,10 @@ class Proof:
             text = self.telegram.sent[answer]["text"]
             assert SAYS_OF_A_DAY[language]["not then"] in text and name in text, text
             assert ("雷雨" if language == "zh" else "thunder") in text, text
-            self.cancels(answer, person)
-            self.undoes(answer, person, (idea, tomorrow, its))
+            self.goes_back(answer, person)
+            plan = self.cancels(answer, person)
+            number = self.goes_back(answer, person)
+            self.undoes(answer, person, plan)
 
             answer, self.changing = self.brings(number, person, f"v~{its}"), its
             other = self.brings(answer, person, f"h{self.then(tomorrow)}")
@@ -2010,7 +2024,8 @@ class Proof:
                 if idea in gone:
                     new = self.brings(number, person, f"v~{its}")
                     assert self.telegram.sent[new]["text"].startswith(SAYS_OF_PLANS[language]["gone"])
-                    assert len(self.telegram.sent[new]["buttons"]) == 1, "a plan that is gone can only be cancelled"
+                    carried = [one["callback_data"][0] for one in self.telegram.sent[new]["buttons"].values()]
+                    assert carried == ["z", "q"], "a plan that is gone can't be changed"
                     self.undoes(new, person, self.cancels(new, person))
                     self.cancels(new, person)
                     continue

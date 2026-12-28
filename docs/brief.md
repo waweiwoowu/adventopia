@@ -71,7 +71,7 @@ A Telegram bot in Docker that draws a station:
 it.
 
 - **An idea is planned once you choose a day for it.** From then on, its message has only two buttons that do something
-  with the plan, ✏️ 改計畫 and ❌ 取消計畫, and links such as the route.
+  with the plan, ✏️ 改計畫 and ❌ 取消計畫, links such as the route, and 📌 看所有計畫, which goes back to the list.
 - **✏️ 改計畫 looks for something else,** with the buttons of 🎲, ⛰️ and 🧭, for the same day. The plan changes only with
   ✅, or with another day from the calendar. So looking around never loses a plan.
 - **❌ 取消計畫 can be undone** on the same message.

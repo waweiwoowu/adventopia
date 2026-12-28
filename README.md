@@ -81,13 +81,14 @@ of nearly half a year. You get the same idea for that day, with its sunset, and 
 
 [ 🗺 看路線 ]  [ 🚇 怎麼去 ]
 [ ✏️ 改計畫 ]  [ ❌ 取消計畫 ]
+[ 📌 看所有計畫 ]
 ```
 
 ✏️ 改計畫 brings the buttons that look for something else, such as 🎲 再抽一座山, all for the same day. Nothing changes
 until you tap ✅ 忠義山改成這個 below something that you like better, or choose another day with 📅. ↩️ 不改了 leaves the
 plan as it is. ❌ 取消計畫 cancels it, and can be undone.
 
-`/plans` lists what this chat has planned, by day:
+`/plans` or 📌 看所有計畫 lists what this chat has planned, by day:
 
 ```
 📌 計畫
@@ -104,7 +105,7 @@ plan as it is. ❌ 取消計畫 cancels it, and can be undone.
 [ ⛰️ 忠義山 · 1/2 ]
 ```
 
-Tap one, and it comes again, with the newest forecast and the same two buttons. The list then changes with the plans. In
+Tap one, and it comes again, with the newest forecast and the same buttons. The list then changes with the plans. In
 a group, the plans are everyone's: each of you sees them, and can change and cancel them.
 
 `/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
