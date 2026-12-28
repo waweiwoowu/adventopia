@@ -12,8 +12,6 @@ a pull request if that changes something.
 
 **Next:**
 
-- **Later, the old setting:** the bot still takes `TELEGRAM_ALLOWED_CHAT_IDS`, if that is one person's id. This can go
-  once both env files say `OWNER_TELEGRAM_ID`.
 - **Later, opening hours:** Google's key is off, on staging too, so 半日遊 says that nobody checked them. Production needs a
   key with a billing account, since the demo key is only for tests.
 - **Later, 義學坑步道–尖凍山:** its note tells of building works beside 泰林路. They are to end in 2027, and then it goes.

@@ -653,21 +653,11 @@ def test_the_language_is_at_first_that_of_the_persons_telegram(code: str | None,
 
 def test_whose_bot_it_is() -> None:
     assert owner_in({"OWNER_TELEGRAM_ID": " 1001 "}) == 1001
-    assert owner_in({}) is owner_in({"OWNER_TELEGRAM_ID": " ", "TELEGRAM_ALLOWED_CHAT_IDS": ""}) is None
+    assert owner_in({}) is owner_in({"OWNER_TELEGRAM_ID": " "}) is None
     for wrong in ("@anna", "-1002", "1001, 1002", "123456:a-token"):
         with pytest.raises(SystemExit, match="OWNER_TELEGRAM_ID must be one person's id") as refused:
             owner_in({"OWNER_TELEGRAM_ID": wrong})
         assert wrong not in str(refused.value)  # it may be a secret in the wrong line
-
-
-def test_the_older_name_of_that_setting_still_works_for_one_person() -> None:
-    before = "TELEGRAM_ALLOWED_CHAT_IDS"
-    assert owner_in({before: "1001"}) == 1001
-    assert owner_in({before: "1001", "OWNER_TELEGRAM_ID": "1002"}) == 1002
-    for several in ("1001, -1002", "-1002", "1001 1003"):
-        assert owner_in({before: several, "OWNER_TELEGRAM_ID": "1002"}) == 1002
-        with pytest.raises(SystemExit, match=f"{before} is now OWNER_TELEGRAM_ID"):
-            owner_in({before: several})
 
 
 def test_the_token_never_gets_into_the_log() -> None:
