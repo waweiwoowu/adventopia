@@ -613,7 +613,7 @@ SAYS_OF_A_DAY = {
         "far": "too far ahead for my forecast",
     },
 }
-SHOWN = 30  # plans in the list
+SHOWN, WAITS = 30, 30  # plans in the list, and the days that one stays after its own
 SAYS_OF_PLANS = {
     "zh": {
         "keep": "📌 加入計畫",
@@ -625,7 +625,7 @@ SAYS_OF_PLANS = {
         "places": "✅ 改去這些景點",
         "changed": "✅ 改好了。",
         "leave it": "↩️ 不改了",
-        "since": "這個計畫已經改過或取消了",
+        "since": "這個計畫已經改過、取消，或記成去過了",
         "cancel": "❌ 取消計畫",
         "cancelled": "❌ 取消了。",
         "undo": "↩️ 已取消 · 復原",
@@ -633,9 +633,16 @@ SAYS_OF_PLANS = {
         "title": "📌 計畫",
         "none": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
         "more": "……還有 {} 個，日子更晚。",
-        "hint": "點一個計畫，看最新的預報、改計畫或取消。",
+        "hint": "點一個計畫，看最新的預報、改計畫、取消，或記下去過了。",
         "gone": "❔ 資料裡已經沒有的點子",
         "over": "那天已經過了。",
+        "went": "🏁 去過了",
+        "not": "❌ 沒去",
+        "later": "📅 改天再去",
+        "ask": "去了嗎？",
+        "noted": "🏁 記下來了。",
+        "undo it": "↩️ 去過了 · 復原",
+        "been": "🏁 去過了，上次是 {}",
     },
     "en": {
         "keep": "📌 Add to plans",
@@ -647,7 +654,7 @@ SAYS_OF_PLANS = {
         "places": "✅ These places instead",
         "changed": "✅ Changed.",
         "leave it": "↩️ Keep it as it is",
-        "since": "This plan has been changed or cancelled since",
+        "since": "This plan has been changed, cancelled or done since",
         "cancel": "❌ Cancel the plan",
         "cancelled": "❌ Cancelled.",
         "undo": "↩️ Cancelled · undo",
@@ -655,9 +662,16 @@ SAYS_OF_PLANS = {
         "title": "📌 Plans",
         "none": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
         "more": "… and {} more, for later days.",
-        "hint": "Tap a plan for the newest forecast, or to change or cancel it.",
+        "hint": "Tap a plan for the newest forecast, to change or cancel it, or to say that you went.",
         "gone": "❔ An idea that is no longer in my data",
         "over": "That day is over.",
+        "went": "🏁 Been there",
+        "not": "❌ Didn't go",
+        "later": "📅 Go another day",
+        "ask": "Did you go?",
+        "noted": "🏁 Noted.",
+        "undo it": "↩️ Been there · undo",
+        "been": "🏁 You've been here, last on {}",
     },
 }
 SAYS_OF_THE_PARK = {
@@ -776,9 +790,9 @@ def in_words(day: date, language: str) -> str:
     """As the bot must say it."""
     ahead = (day - datetime.now(TAIPEI).date()).days
     if language == "zh":
-        soon = {0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
+        soon = {-1: "昨天 ", 0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
         return f"{soon}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
-    return {0: "Today, ", 1: "Tomorrow, "}.get(ahead, "") + f"{day:%A} {day.day} {day:%B}"
+    return {-1: "Yesterday, ", 0: "Today, ", 1: "Tomorrow, "}.get(ahead, "") + f"{day:%A} {day.day} {day:%B}"
 
 
 def along(one: list[str], other: list[str]) -> int | None:
@@ -859,6 +873,7 @@ class Proof:
         self.changing: int | None = None  # the plan that somebody is changing: the buttons must carry it on
         self.lists: dict[int, tuple[int, str]] = {}  # the last message with each chat's plans, and its language
         self.done: Counter[str] = Counter()  # what was done with the plans
+        self.went: dict[int, dict[int, tuple[str, date]]] = {chat: {} for chat in ALLOWED}  # the plans that came true
         self.no_forecast_yet = 0  # the hikes among those for which there was none
 
     @staticmethod
@@ -903,7 +918,8 @@ class Proof:
         name: str = lines[0].removeprefix("🚇 ").rsplit(" ", 1)[-1]  # the Chinese name comes last, or alone
         station = self.stations[name]
         assert lines[0] == f"🚇 {name}" if language == "zh" else lines[0] == f"🚇 {station['english']} {name}", lines[0]
-        assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
+        assert all(any(line.endswith(f" {code}") for line in lines[1:5]) for code in station["codes"]), lines
+        self.check_been(number, language, self.key(name))
         assert [line for line in lines if line.startswith("📅")] == ([f"📅 {in_words(day, language)}"] if day else [])
         walks = {self.places[id]["name"]: (self.places[id], minutes) for id, minutes in station["walks"]}
         shown = re.findall(r'^(🌙 )?<a href="([^"]+)">([^<]+)</a> · \D*(\d+)\D*$', message["html"], re.MULTILINE)
@@ -932,6 +948,19 @@ class Proof:
         assert buttons[food]["url"].startswith("https://www.google.com/maps/search/?api=1&query="), buttons[food]
         return name
 
+    def check_been(self, number: int, language: str, thing: str) -> None:
+        """That it says when its chat was at that hike or station, below the title, and only if it was."""
+        message = self.telegram.sent[number]
+        days = [day for idea, day in self.went[message["chat"]].values() if idea.split(":")[1] == thing]
+        expected = []
+        if days:
+            day = max(days)
+            when = f"{day.year}/{day.month}/{day.day}" if language == "zh" else f"{day.day} {day:%B} {day.year}"
+            expected = [(1, SAYS_OF_PLANS[language]["been"].format(when))]
+        lines = enumerate(message["text"].splitlines())
+        assert [(n, line) for n, line in lines if line.startswith("🏁")] == expected, (expected, message["text"])
+        self.done["told of having been there"] += bool(days)
+
     def then(self, day: date | None = None) -> str:
         """What the buttons carry for the day, and for the plan that somebody is changing."""
         return (f"@{day:%Y%m%d}" if day else "") + (f"~{self.changing}" if self.changing else "")
@@ -945,7 +974,7 @@ class Proof:
         assert (self.found(idea) or [""])[0] == self.about(number), (idea, message["text"])
         if day is not None and self.changing is None and (its := self.planned_as(message["chat"], idea, day)):
             planned, _ = self.agreed[message["chat"]][its]
-            does = [f"{does}:{planned}@{day:%Y%m%d}~{its}" for does in "ez"]
+            does = [f"{does}:{planned}@{day:%Y%m%d}~{its}" for does in ("gez" if day == self.today() else "ez")]
             assert carried == [*does, "q"], (carried, planned, its)
             return
         [asks] = [data for data in carried if data.startswith("p:")]
@@ -972,7 +1001,8 @@ class Proof:
             return [*all_, SAYS_OF_A_DAY[language]["plan"]]
         if self.changing is None:
             if self.planned_as(chat, idea, day):
-                return [*links, says["change"], says["cancel"], says["see"]]
+                went = [says["went"]] if day == self.today() else []
+                return [*links, *went, says["change"], says["cancel"], says["see"]]
             return [*all_, says["keep"], says["move"]]
         old = self.agreed[chat][self.changing]
         name = (self.found(old[0]) or ("", ""))[language == "en"]
@@ -1030,6 +1060,7 @@ class Proof:
         titles = {title + (n if language == "zh" else f"{hike['english']} {n}"): n for n, hike in self.hikes.items()}
         name: str = titles[lines[0]]
         hike = self.hikes[name]
+        self.check_been(number, language, hike["id"])
         blind = self.outdoors.sky == DOWN  # then nobody can read any notice either
         assert name not in self.named or blind, f"{name} is in a new notice"
         far = day is not None and day > self.today() + timedelta(days=3)  # there the forecast and all warnings end
@@ -1141,7 +1172,8 @@ class Proof:
         name = lines[0].removeprefix(says["title"]).rsplit(" ", 1)[-1]
         station = self.stations[name]
         assert lines[0] == says["title"] + (name if language == "zh" else f"{station['english']} {name}"), lines[0]
-        assert all(any(line.endswith(f" {code}") for line in lines[1:4]) for code in station["codes"]), lines
+        assert all(any(line.endswith(f" {code}") for line in lines[1:5]) for code in station["codes"]), lines
+        self.check_been(number, language, self.key(name))
 
         def hours(clocks: tuple[int, int]) -> float:
             """How many of the half day it's open."""
@@ -1679,9 +1711,9 @@ class Proof:
         self.done["told"] += 1
 
     def puts_in(self, person: int, number: int, idea: str, day: date) -> None:
-        """Plans an idea in a private chat with a button that isn't on that message."""
+        """Plans an idea with a button that isn't on that message."""
         before = self.telegram.sent[number]
-        self.telegram.tap(person, person, number, f"k:{idea}@{day:%Y%m%d}")
+        self.telegram.tap(before["chat"], person, number, f"k:{idea}@{day:%Y%m%d}")
         self.telegram.wait(f"{idea} to be planned", lambda: self.telegram.sent[number] is not before)
         self.agree(number, idea, day)
 
@@ -1913,7 +1945,8 @@ class Proof:
         chat, says = self.telegram.sent[number]["chat"], SAYS_OF_PLANS[language]
         plans, rows, days = self.plans_of(chat), [], dict[date, list[str]]()
         for its, (idea, day) in list(plans.items())[:SHOWN]:
-            days.setdefault(day, [f"📅 {in_words(day, language)}"]).append(self.called(idea, language))
+            over = f" · {says['ask']}" if day < self.today() else ""
+            days.setdefault(day, [f"📅 {in_words(day, language)}{over}"]).append(self.called(idea, language))
             when = f"{day.month}/{day.day}" if language == "zh" else f"{day.day} {day:%b}"
             rows.append([(f"{self.called(idea, language, short=True)} · {when}", f"v~{its}")])
 
@@ -1943,6 +1976,100 @@ class Proof:
         ), idea
         self.done["opened"] += 1
         return new
+
+    def they_went(self) -> None:
+        """In every chat, somebody says that they went on a hike that was planned for yesterday, undoes it, and says it
+        again, and that they are at a station today. They didn't go on a second hike, and a third is for another day
+        now. From then on, the bot tells of the first two whenever they come up."""
+        today, yesterday = self.today(), self.today() - timedelta(days=1)
+        dry = sorted(self.hikes.keys() - self.shut - self.named - self.flooded - self.on_the_hill)
+        for turn, chat in enumerate(ALLOWED):
+            person = self.somebody(chat, turn * len(ALLOWED))
+            language, says = self.language[person], SAYS_OF_PLANS[self.language[person]]
+            hike, other, third = (f"i:{self.hikes[name]['id']}" for name in random.sample(dry, 3))
+
+            old, its = self.was_planned(chat, person, hike, yesterday)
+            assert self.telegram.sent[old]["rows"] == self.asks_whether(hike, yesterday, its, language)
+            tap = self.telegram.tap(chat, person, old, f"e:{hike}@{yesterday:%Y%m%d}~{its}")  # as one from before has
+            answer = self.brings(self.asks_for_the_plans(chat, person), person, f"v~{its}")
+            assert self.telegram.answered[tap].startswith(says["over"]) and says["ask"] in self.telegram.answered[tap]
+            message = self.telegram.sent[answer]
+            parts = [self.called(hike, language), f"📅 {in_words(yesterday, language)}", says["ask"]]
+            assert message["text"].split("\n\n") == parts, message["text"]
+            assert message["rows"] == self.asks_whether(hike, yesterday, its, language), message["rows"]
+            self.goes(answer, person)
+            self.is_told_that_it_changed(old, person, "z:.+")
+            self.undoes(answer, person, (*self.went[chat].pop(its), its))
+            self.goes(answer, person)
+
+            planned = {idea.split(":")[1] for idea, _ in self.agreed[chat].values()}
+            name = random.choice([name for name in sorted(self.worth) if self.key(name) not in planned])
+            self.ask(chat, person, "/start@proof_bot" if chat < 0 else "/start")
+            self.puts_in(person, len(self.telegram.sent), f"o:{self.key(name)}:7:0", today)
+            [its] = [n for n, (idea, _) in self.agreed[chat].items() if idea.split(":")[1] == self.key(name)]
+            self.goes(self.open(self.lists[chat][0], person, its), person)
+            self.ask(chat, person, f"/mrt@proof_bot {name}" if chat < 0 else name)
+            told = self.done["told of having been there"]
+            assert self.check(len(self.telegram.sent), language) == name
+            assert self.done["told of having been there"] == told + 1
+
+            number, its = self.was_planned(chat, person, other, yesterday)
+            self.undoes(number, person, self.cancels(number, person))
+            self.cancels(number, person)
+
+            number, self.changing = self.was_planned(chat, person, third, today - timedelta(days=WAITS))
+            wanted, name = today + timedelta(days=20), (self.found(third) or ("",))[0]
+            moved, day, does = self.plan(number, person, wanted, name)
+            assert does and self.check_hike(moved, language, day=day) == name and day == wanted
+            self.remember("h", moved, name)
+            self.is_told_that_it_changed(number, person, "g:.+")
+
+            before = self.telegram.sent[number]
+            forgotten = today - timedelta(days=WAITS + 1)
+            tap = self.telegram.tap(chat, person, number, f"r:{hike}@{forgotten:%Y%m%d}~{max(self.numbers) + 1}")
+            self.asks_for_the_plans(chat, person)
+            assert self.telegram.answered[tap] == says["over"] and self.telegram.sent[number] is before
+
+    def was_planned(self, chat: int, person: int, idea: str, day: date) -> tuple[int, int]:
+        """A plan whose day is over. One can't make such a plan, but one can undo that it was cancelled, and that button
+        carries all of it. Gives the number of its message, and its own."""
+        self.ask(chat, person, "/start@proof_bot" if chat < 0 else "/start")
+        number, its = len(self.telegram.sent), max(self.numbers) + 1
+        before = self.telegram.sent[number]
+        self.telegram.tap(chat, person, number, f"r:{idea}@{day:%Y%m%d}~{its}")
+        self.telegram.wait(f"{idea} to be planned", lambda: self.telegram.sent[number] is not before)
+        self.agreed[chat][its] = (idea, day)
+        self.numbers.add(its)
+        self.check_the_last_list(chat)
+        return number, its
+
+    @staticmethod
+    def asks_whether(idea: str, day: date, its: int, language: str) -> list[list[dict[str, str]]]:
+        """The buttons below a plan whose day is over."""
+        says, then = SAYS_OF_PLANS[language], f"@{day:%Y%m%d}~{its}"
+        rows = [
+            [("went", f"g:{idea}{then}"), ("not", f"z:{idea}{then}")],
+            [("later", f"p:{idea}~{its}")],
+            [("see", "q")],
+        ]
+        return [[{"text": says[what], "callback_data": data} for what, data in row] for row in rows]
+
+    def goes(self, number: int, person: int) -> None:
+        """Taps 🏁 on a plan, and once more, as people do. Then it's no plan any more."""
+        message, says = self.telegram.sent[number], SAYS_OF_PLANS[self.language[person]]
+        [data] = [b["callback_data"] for row in message["rows"] for b in row if b.get("callback_data", "")[:2] == "g:"]
+        said = self.turns_into(number, person, re.escape(data))
+        self.telegram.tap(message["chat"], person, number, data)
+        its = int(data.partition("~")[2])
+        idea, day = self.went[message["chat"]][its] = self.agreed[message["chat"]].pop(its)
+        assert data == f"g:{idea}@{day:%Y%m%d}~{its}" and said.startswith(says["noted"]), (data, said)
+        undo, see = (
+            {"text": says["undo it"], "callback_data": f"r{data[1:]}"},
+            {"text": says["see"], "callback_data": "q"},
+        )
+        assert self.telegram.sent[number]["rows"] == [[undo], [see]], self.telegram.sent[number]["rows"]
+        self.check_the_last_list(message["chat"])
+        self.done["came true"] += 1
 
     def plans_after_the_restart(self) -> None:
         """The bot still has them, and the buttons on lists and plans from before it still work."""
@@ -2171,7 +2298,7 @@ class Proof:
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
         buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", "q", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
         its, (idea, day) = next(iter(self.plans_of(ANNA).items()))
-        buttons += [f"v~{its}", *(f"{does}:{idea}@{day:%Y%m%d}~{its}" for does in "kebzr")]
+        buttons += [f"v~{its}", *(f"{does}:{idea}@{day:%Y%m%d}~{its}" for does in "kebzrg")]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -2219,6 +2346,7 @@ class Proof:
         self.plan_what_is_near()
         self.look_at_the_plans()
         self.turn_a_plan()
+        self.they_went()
         self.days_that_are_over()
         assert self.google.asked < FREE, self.google.asked
         self.old_buttons()
@@ -2427,6 +2555,13 @@ class Proof:
             f"{self.done['cancelled']} cancelled, also after a restart; the list always had what its chat plans, "
             f"{self.done['lists']} times; {self.done['told']} taps on what was no longer planned were told so",
         )
+        assert self.done["told of having been there"] > 2 * len(ALLOWED), self.done
+        report(
+            "Been there",
+            f"{self.done['came true']} plans came true, some undone and noted again; from then on, "
+            f"{self.done['told of having been there']} messages about these hikes and stations said so, also after a "
+            "restart, and no other did",
+        )
         report(
             "Without a forecast",
             f"{self.no_forecast_yet} hikes were for a day that it doesn't reach yet, and each said so; for tomorrow "
@@ -2440,7 +2575,8 @@ class Proof:
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
         report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
         report(
-            "Four restarts", "it kept the last stations, hikes, plans and languages; buttons on old messages still work"
+            "Four restarts",
+            "it kept the last stations, hikes, plans, where each chat has been, and languages; old buttons still work",
         )
         report("No way out", "the bot's network reached only the stand-ins")
         report("Speed", f"{half / (DRAWS - 2 * len(ALLOWED)) * 1000:.0f} ms a station")

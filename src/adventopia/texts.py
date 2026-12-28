@@ -14,6 +14,7 @@ from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, End, Hike, Hikes, Point, S
 from adventopia.metro import Ride, Way
 from adventopia.outside import CLOSURES, PARK_NOTICES, SCENIC_NOTICES, Notice
 from adventopia.places import LINES, NIGHT_MARKET, Place, Places, Station, line_of
+from adventopia.plan import WAITS
 from adventopia.trip import Climb, Trip, Visit
 
 CHINESE, ENGLISH = "zh", "en"
@@ -42,19 +43,27 @@ SAYS = {
         "keep": "📌 加入計畫",
         "kept": "📌 加入計畫了。打 /plans 可以看全部。",
         "over": "那天已經過了。",
+        "went": "🏁 去過了",
+        "did_not_go": "❌ 沒去",
+        "go_later": "📅 改天再去",
+        "did_you_go": "去了嗎？",
+        "over_did_you_go": "那天已經過了。去了嗎？",
+        "noted": "🏁 記下來了。下次再出現，我會說去過了。",
+        "undo_went": "↩️ 去過了 · 復原",
+        "been": "🏁 去過了，上次是 {}",
         "change_plan": "✏️ 改計畫",
         "how_to_change": "選別的點子或日期。看到喜歡的再按 ✅，計畫才會改。",
         "instead_of": "✅ {}改成這個",
         "these_places": "✅ 改去這些景點",
         "changed": "✅ 改好了。",
         "leave_it": "↩️ 不改了",
-        "changed_since": "這個計畫已經改過或取消了。打 /plans 看現在的。",
+        "changed_since": "這個計畫已經改過、取消，或記成去過了。打 /plans 看現在的。",
         "plans": "看計畫、改計畫或取消",
         "see_plans": "📌 看所有計畫",
         "all_plans": "📌 <b>計畫</b>",
         "no_plans": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
         "more_plans": "……還有 {} 個，日子更晚。",
-        "look_at_plans": "點一個計畫，看最新的預報、改計畫或取消。",
+        "look_at_plans": "點一個計畫，看最新的預報、改計畫、取消，或記下去過了。",
         "gone": "❔ 資料裡已經沒有的點子",
         "that_plan": "原本的計畫",
         "cancel": "❌ 取消計畫",
@@ -87,10 +96,12 @@ SAYS = {
         "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
         "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n"
         "📅 不是今天要去？按「排日期」選一天，我就照那天排，也記在計畫裡。天氣預報只到大約三天後，"
-        "更遠的日子出發前要再看一次。\n\n"
+        "更遠的日子出發前要再看一次。\n"
+        "🏁 去過了？從那天起，計畫下面有個按鈕可以記下來，下次再出現，我會說去過了。"
+        "沒說的計畫，{waits} 天後我就忘了。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/plans 看計畫、改計畫或取消\n"
         "/lang switch to English\n\n"
-        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、還沒過的計畫，還有你選的語言。",
+        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、計畫和去過的地方，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
         "draw": "抽一個捷運站",
@@ -199,19 +210,27 @@ SAYS = {
         "keep": "📌 Add to plans",
         "kept": "📌 Added. Send /plans to see all of them.",
         "over": "That day is over.",
+        "went": "🏁 Been there",
+        "did_not_go": "❌ Didn't go",
+        "go_later": "📅 Go another day",
+        "did_you_go": "Did you go?",
+        "over_did_you_go": "That day is over. Did you go?",
+        "noted": "🏁 Noted. When it comes up again, I'll say that you've been there.",
+        "undo_went": "↩️ Been there · undo",
+        "been": "🏁 You've been here, last on {}",
         "change_plan": "✏️ Change the plan",
         "how_to_change": "Look for another idea or day. The plan changes once you tap ✅ on one that you like.",
         "instead_of": "✅ This instead of {}",
         "these_places": "✅ These places instead",
         "changed": "✅ Changed.",
         "leave_it": "↩️ Keep it as it is",
-        "changed_since": "This plan has been changed or cancelled since. Send /plans to see what there is now.",
+        "changed_since": "This plan has been changed, cancelled or done since. Send /plans to see what there is now.",
         "plans": "See, change or cancel the plans",
         "see_plans": "📌 See all plans",
         "all_plans": "📌 <b>Plans</b>",
         "no_plans": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
         "more_plans": "… and {} more, for later days.",
-        "look_at_plans": "Tap a plan for the newest forecast, or to change or cancel it.",
+        "look_at_plans": "Tap a plan for the newest forecast, to change or cancel it, or to say that you went.",
         "gone": "❔ An idea that is no longer in my data",
         "that_plan": "the plan",
         "cancel": "❌ Cancel the plan",
@@ -245,11 +264,13 @@ SAYS = {
         "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
         "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n"
         "📅 Not for today? Tap “Plan a day” and choose one: I plan for that day, and keep it with the plans. The "
-        "forecast reaches only about three days ahead, so for a later one look at the weather again before you go.\n\n"
+        "forecast reaches only about three days ahead, so for a later one look at the weather again before you go.\n"
+        "🏁 Been there? From that day on, a plan has a button to say so, and when the place comes up again, I tell "
+        "you. I forget a plan {waits} days after its day if nobody says.\n\n"
         "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n"
         "/plans see, change or cancel them\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, its plans "
-        "until their day is over, and the language you chose.",
+        "and where it has been, and the language you chose.",
         "sources": "Data: ",
         "language": "OK, English from now on.",
         "draw": "Draw a metro station",
@@ -360,8 +381,11 @@ def language(code: str | None) -> str:
     return CHINESE if not code or code.startswith("zh") else ENGLISH
 
 
-def station(station: Station, walks: list[tuple[Place, int]], language: str, day: str = "") -> str:
-    """A station with some of its places, in Telegram's HTML, and the day that somebody chose, in words."""
+def station(
+    station: Station, walks: list[tuple[Place, int]], language: str, day: str = "", been: date | None = None
+) -> str:
+    """A station with some of its places, in Telegram's HTML, and the day that somebody chose, in words. With the last
+    day on which the chat has `been` there, as have the others below."""
     says, lines = SAYS[language], _lines(station, language)
     places = []
     for place, minutes in walks:
@@ -370,7 +394,9 @@ def station(station: Station, walks: list[tuple[Place, int]], language: str, day
         places.append(f"{moon}{name} · {says['minutes'].format(minutes)}")
     title = f"🚇 <b>{_named(station, language)}</b>"
     about = [places, [f"<i>{says['unchecked']}</i>"]] if places else [[says["nothing"]]]
-    return _message([title, *lines], *([[says["today"].format(day=first_up(day))]] if day else []), *about)
+    return _message(
+        [title, *_been(been, language), *lines], *([[says["today"].format(day=first_up(day))]] if day else []), *about
+    )
 
 
 def which_day(what: Station | Hike | None, language: str) -> str:
@@ -401,6 +427,8 @@ def plans(
     parts = [[says["all_plans" if ideas else "no_plans"]]]
     for day, those in groupby(ideas, key=lambda one: one[1]):
         title = says["today"].format(day=first_up(the_day(day, today, language)))
+        if day < today:
+            title += f" · {says['did_you_go']}"
         parts.append([title, *(_planned(idea, what, language) for idea, _, what in those)])
     if more:
         parts.append([says["more_plans"].format(more)])
@@ -433,6 +461,21 @@ def gone(day: date, today: date, language: str) -> str:
     """A plan whose hike or station the data no longer has."""
     says = SAYS[language]
     return _message([says["gone"]], [says["today"].format(day=first_up(the_day(day, today, language)))])
+
+
+def did_you_go(idea: str, day: date, what: Station | Hike, today: date, language: str) -> str:
+    """A plan whose day is over, or nearly."""
+    says = SAYS[language]
+    title = says["today"].format(day=first_up(the_day(day, today, language)))
+    return _message([_planned(idea, what, language)], [title], [says["did_you_go"]])
+
+
+def _been(day: date | None, language: str) -> list[str]:
+    """A line that says when the chat was there, if it was."""
+    if day is None:
+        return []
+    when = f"{day.year}/{day.month}/{day.day}" if language == CHINESE else f"{day.day} {day:%B} {day.year}"
+    return [SAYS[language]["been"].format(when)]
 
 
 def _short(what: Station | Hike, language: str) -> str:
@@ -470,7 +513,9 @@ def on_a_button(station: Station, hike: bool, language: str) -> str:
     return f"{'⛰️ ' if hike else ''}{station.name if language == CHINESE else station.english}"
 
 
-def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | None = None) -> str:
+def trip(
+    trip: Trip, language: str, way: Way | None = None, instead: Station | None = None, been: date | None = None
+) -> str:
     """Half a day out, in Telegram's HTML. With the way there from the station that somebody chose, if it's another, and
     a station that would have come first, but has nothing for that time."""
     says = SAYS[language]
@@ -490,7 +535,7 @@ def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | N
 
     day = the_day(trip.start.date(), trip.today, language)
     title = says["half_day"].format(f"<b>{_named(trip.station, language)}</b>")
-    what = [f"🧭 {title}", *_lines(trip.station, language)]
+    what = [f"🧭 {title}", *_been(been, language), *_lines(trip.station, language)]
     if way is not None and way.ride.stops:
         what.append(says["from"].format(station=_named(way.station, language), ride=_length(way.ride, language)))
     if instead is not None:
@@ -503,7 +548,7 @@ def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | N
     )
 
 
-def climb(climb: Climb, language: str) -> str:
+def climb(climb: Climb, language: str, been: date | None = None) -> str:
     """Half a day with a hike, in Telegram's HTML: the hike as ever, and a meal after it."""
     says, hike = SAYS[language], climb.outing.hike
     (_, why), when, how, open_ = _hike(climb.outing, language)
@@ -514,16 +559,22 @@ def climb(climb: Climb, language: str) -> str:
         near = says["eat_at"].format(_named(home, language))
         meal, checked = _link(food(home, language), near), []
     title = f"⛰️ {says['half_day'].format(f'<b>{_named(hike, language)}</b>')}"
-    return _message([title, why], when, how, [says["after"].format(meal)], [*open_, *checked])
+    return _message([title, *_been(been, language), why], when, how, [says["after"].format(meal)], [*open_, *checked])
 
 
-def hike(outing: Outing, language: str, way: Way | None = None, instead: tuple[Hike, str] | None = None) -> str:
+def hike(
+    outing: Outing,
+    language: str,
+    way: Way | None = None,
+    instead: tuple[Hike, str] | None = None,
+    been: date | None = None,
+) -> str:
     """A hike, in Telegram's HTML. With the way there from the station that somebody chose, and a hike that would have
     come first, but for what is against it: a reason of draw.why_not."""
-    what, *others = _hike(outing, language, way)
+    (title, *what), *others = _hike(outing, language, way)
     if instead is not None:
         what.append(_instead(*instead, language))
-    return _message(what, *others)
+    return _message([title, *_been(been, language), *what], *others)
 
 
 def _instead(what: Hike | Station, why: str, language: str) -> str:
@@ -636,6 +687,7 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
         hikes=len(hikes.hikes),
         remembered=REMEMBERED,
         hikes_remembered=HIKES_REMEMBERED,
+        waits=WAITS,
     )
     chinese = language == CHINESE
     sources = {source["url"]: source for source in (*places.sources, *hikes.sources)}  # both have the map
@@ -711,12 +763,13 @@ def _ride(end: End, language: str, there: bool, way: Way | None = None) -> str:
 
 
 def the_day(day: date, today: date, language: str) -> str:
-    """With its weekday, and what one calls it if it's soon."""
+    """With its weekday, and what one calls it if it's near."""
     ahead = (day - today).days
     if language == CHINESE:
-        soon = ("今天 ", "明天 ", "後天 ")[ahead] if ahead < 3 else ""
+        soon = {-1: "昨天 ", 0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
         return f"{soon}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
-    return f"{('Today, ', 'tomorrow, ')[ahead] if ahead < 2 else ''}{day:%A} {day.day} {day:%B}"
+    soon = {-1: "yesterday, ", 0: "Today, ", 1: "tomorrow, "}.get(ahead, "")
+    return f"{soon}{day:%A} {day.day} {day:%B}"
 
 
 def first_up(text: str) -> str:

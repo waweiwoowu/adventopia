@@ -1,7 +1,7 @@
-"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, its plans until their day is over,
-the number of the message that last listed them, and each person's language. Nothing else of anybody: no names, no
-messages, and not where anybody is. It also has Telegram's name for each hike's map that Telegram got, and how many
-questions Google got on each day.
+"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, its plans, those of them that it has
+done, the number of the message that last listed the plans, and each person's language. Nothing else of anybody: no
+names, not who planned or went, no messages, and not where anybody is. It also has Telegram's name for each hike's map
+that Telegram got, and how many questions Google got on each day.
 
 A file from before 27 December 2026 also has the table `excluded`, with what a chat had said isn't for it. Nothing reads
 that any more."""
@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
+from adventopia.plan import WAITS, same_place
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, station TEXT NOT NULL);
@@ -21,6 +22,9 @@ CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
 CREATE TABLE IF NOT EXISTS plans (number INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL, idea TEXT NOT NULL,
     day TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS plans_chat ON plans (chat, day);
+CREATE TABLE IF NOT EXISTS done (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, idea TEXT NOT NULL,
+    day TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS done_chat ON done (chat, day);
 CREATE TABLE IF NOT EXISTS listed (chat INTEGER PRIMARY KEY, message INTEGER NOT NULL, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
@@ -95,16 +99,41 @@ class Store:
             self._db.execute("DELETE FROM plans WHERE chat = ? AND number = ?", (chat, number))
 
     def plans(self, chat: int, today: date) -> dict[int, tuple[str, date]]:
-        """The chat's by their numbers, the soonest first. Those whose day is over are forgotten."""
+        """The chat's by their numbers, the soonest first. Those whose day is over wait a while for somebody to say
+        whether they went, and then they are forgotten."""
         with self._db:
-            self._db.execute("DELETE FROM plans WHERE day < ?", (f"{today}",))
+            self._db.execute("DELETE FROM plans WHERE day < ?", (f"{today - timedelta(days=WAITS)}",))
         rows = self._db.execute("SELECT number, idea, day FROM plans WHERE chat = ? ORDER BY day, number", (chat,))
         return {number: (idea, date.fromisoformat(day)) for number, idea, day in rows}
+
+    def went(self, chat: int, number: int) -> None:
+        """The chat has done what it had planned. From then on it isn't a plan any more, and it's kept for good."""
+        with self._db:
+            its = (chat, number)
+            self._db.execute(
+                "INSERT OR REPLACE INTO done (number, chat, idea, day) "
+                "SELECT number, chat, idea, day FROM plans WHERE chat = ? AND number = ?",
+                its,
+            )
+            self._db.execute("DELETE FROM plans WHERE chat = ? AND number = ?", its)
+
+    def done(self, chat: int) -> dict[int, tuple[str, date]]:
+        """What the chat has done, by the numbers that the plans had, the newest first."""
+        rows = self._db.execute(
+            "SELECT number, idea, day FROM done WHERE chat = ? ORDER BY day DESC, number DESC", (chat,)
+        )
+        return {number: (idea, date.fromisoformat(day)) for number, idea, day in rows}
+
+    def bring_back(self, chat: int, idea: str, day: date, number: int) -> None:
+        """Makes it a plan again, whether it was cancelled or done."""
+        with self._db:
+            self._db.execute("DELETE FROM done WHERE chat = ? AND number = ?", (chat, number))
+        self.plan(chat, idea, day, number)
 
     def _twin(self, chat: int, idea: str, day: date) -> int | None:
         """The number of the plan for the same hike or station on the same day."""
         rows = self._db.execute("SELECT number, idea FROM plans WHERE chat = ? AND day = ?", (chat, f"{day}"))
-        return next((number for number, other in rows.fetchall() if other.split(":")[1] == idea.split(":")[1]), None)
+        return next((number for number, other in rows.fetchall() if same_place(idea, other)), None)
 
     def listed(self, chat: int, message: int, language: str) -> None:
         """Remembers the last message with the chat's plans, which then changes with them."""

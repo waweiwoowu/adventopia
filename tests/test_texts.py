@@ -15,6 +15,7 @@ from adventopia.hikes import load as load_hikes
 from adventopia.metro import Metro, Ride, Way
 from adventopia.outside import Closure, News, Notice
 from adventopia.places import LINES, Place, Station, load
+from adventopia.trip import Climb
 from adventopia.when import Alert
 from tests.weather import MONDAY, forecast
 
@@ -69,7 +70,7 @@ def test_the_plans_by_day() -> None:
         "📌 <b>計畫</b>",
         "📅 <b>明天 12/29（二）</b>\n🧭 半日遊：劍潭",
         "📅 <b>1/2（六）</b>\n⛰️ 虎山\n❔ 資料裡已經沒有的點子",
-        "<i>點一個計畫，看最新的預報、改計畫或取消。</i>",
+        "<i>點一個計畫，看最新的預報、改計畫、取消，或記下去過了。</i>",
     ]
     english = texts.plans(those[:1], 3, today, "en").split("\n\n")
     assert english[1:3] == [
@@ -77,6 +78,33 @@ def test_the_plans_by_day() -> None:
         "… and 3 more, for later days.",
     ]
     assert texts.plans([], 0, today, "zh").startswith("📌 還沒有計畫。")
+
+
+def test_a_plan_whose_day_is_over_asks_whether_they_went() -> None:
+    today, hushan = date(2026, 12, 28), HIKES.hikes["hushan"]
+    yesterday, before = date(2026, 12, 27), date(2026, 12, 26)
+    list_ = texts.plans([("i:hushan", before, hushan), ("o:R15:7:0", today, JIANTAN)], 0, today, "zh").split("\n\n")
+    assert list_[1:3] == ["📅 <b>12/26（六）</b> · 去了嗎？\n⛰️ 虎山", "📅 <b>今天 12/28（一）</b>\n🚇 劍潭"]
+    assert texts.did_you_go("j:hushan", yesterday, hushan, today, "zh") == (
+        "⛰️ 半日遊：虎山\n\n📅 <b>昨天 12/27（日）</b>\n\n去了嗎？"
+    )
+    assert texts.did_you_go("o:R15:7:0", yesterday, JIANTAN, today, "en") == (
+        "🚇 Jiantan 劍潭\n\n📅 <b>Yesterday, Sunday 27 December</b>\n\nDid you go?"
+    )
+
+
+def test_it_says_when_the_chat_was_there() -> None:
+    been, hushan = date(2026, 12, 5), outing_of(replace(HIKES.hikes["hushan"], closed=None))
+    chinese, english = "🏁 去過了，上次是 2026/12/5", "🏁 You've been here, last on 5 December 2026"
+    for language, line in (("zh", chinese), ("en", english)):
+        station = texts.station(JIANTAN, list(JIANTAN.walks), language, been=been).splitlines()
+        assert station[1] == line and "R15" in station[2]
+        for with_, without in (
+            (texts.hike(hushan, language, been=been), texts.hike(hushan, language)),
+            (texts.climb(Climb(hushan, None), language, been), texts.climb(Climb(hushan, None), language)),
+        ):
+            title, *others = without.splitlines()
+            assert with_.splitlines() == [title, line, *others] and "🏁" not in without
 
 
 def test_a_plan_on_a_button() -> None:
@@ -113,7 +141,17 @@ def test_the_menu() -> None:
             assert len({texts.on_a_button(one, False, language) for one in stations}) == len(stations)
 
 
-TOASTS = ("no_longer", "kept", "over", "how_to_change", "changed", "changed_since", "cancelled")
+TOASTS = (
+    "no_longer",
+    "kept",
+    "over",
+    "over_did_you_go",
+    "how_to_change",
+    "changed",
+    "changed_since",
+    "cancelled",
+    "noted",
+)
 
 
 def test_both_languages_say_the_same_things_and_fit_where_telegram_shows_them() -> None:
@@ -481,7 +519,8 @@ def test_only_a_long_text_goes_after_the_map() -> None:
     assert not texts.fits_under_a_picture("山" * 1025) and not texts.fits_under_a_picture("⛰" + "🚇" * 512)
     for hike in HIKES.hikes.values():  # on an ordinary day, each hike's text is with its map
         found = outing_of(replace(hike, closed=None))
-        assert all(texts.fits_under_a_picture(texts.hike(found, language)) for language in ("zh", "en")), hike.name
+        been = date(2026, 12, 30)
+        assert all(texts.fits_under_a_picture(texts.hike(found, lang, been=been)) for lang in ("zh", "en")), hike.name
         long = replace(found, closures=(replace(LISTED, text="封" * texts.LONG),))  # the longest that it quotes
         assert texts.fits_under_a_picture(texts.hike(long, "zh")), hike.name
 
@@ -521,7 +560,7 @@ def test_the_help_credits_each_source_once(language: str) -> None:
         "https://newtaipei.travel",
     } < set(links)
     places = load()
-    for number in (len(places.stations), len(places.worth), len(HIKES.hikes), 20, 10):
+    for number in (len(places.stations), len(places.worth), len(HIKES.hikes), 20, 10, plan.WAITS):
         assert re.search(rf"\b{number}\b", help), number
 
 

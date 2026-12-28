@@ -41,6 +41,11 @@ def test_a_station_is_the_same_idea_whichever_places_it_shows() -> None:
         assert not plan.same(one, other) and not plan.same(other, one)
 
 
+def test_half_a_day_at_a_station_is_the_same_place_as_the_station() -> None:
+    assert plan.same_place("o:R28:7:0", "s:R28:Q1+Q2") and plan.same_place("i:hushan", "j:hushan")
+    assert not plan.same_place("o:R28:7:0", "o:R05:7:0") and not plan.same_place("i:hushan", "i:maokong")
+
+
 @pytest.mark.parametrize("ahead", range(7))
 def test_the_calendar_has_each_day_once_from_the_first_on(ahead: int) -> None:
     first = MONDAY + timedelta(days=ahead)

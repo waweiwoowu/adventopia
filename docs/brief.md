@@ -78,7 +78,19 @@ it.
 - **If a plan won't do any more,** such as in thunder, it says why, with the calendar and another idea for that day.
 - **On one day, a hike or a station is planned once.** On two days, it's two plans.
 - **They are the chat's:** in a group, everyone sees, changes and cancels them. In your private chat, you see only yours.
-- **Once the day is over,** the plan is gone.
+- **Once the day is over,** the plan waits 30 days for somebody to say whether you went.
+
+## Seventh piece
+
+🏁 去過了 is under a plan from its day on. Tap it, and whenever that hike or station comes up again, the bot says when
+you were there.
+
+- **On the day or later:** `/plans` keeps a plan whose day is over, and asks 去了嗎？ The answers are 🏁 去過了, ❌ 沒去
+  and 📅 改天再去. If nobody says for 30 days, the plan is gone.
+- **It only tells.** Chance draws the place as often as before.
+- **The same place** is the same hike or the same station: after half a day at 淡水, the station 淡水 says so too.
+- **It's the chat's, like the plans:** in a group, one of you says it for all. The bot doesn't keep who.
+- **🏁 can be undone** on the same message.
 
 ## Done when
 
@@ -99,7 +111,8 @@ it.
 - Send you up a hill in heavy rain, or too late to be down before dark. If no forecast reaches the day yet, it says so.
 - Show a place as open when nobody checked. It says so.
 - Write first, or answer strangers.
-- Keep where you are. It remembers only a chat's ideas and plans, and a person's language.
+- Keep where you are. It remembers only a chat's ideas and plans, where it has been if somebody says so, and a person's
+  language.
 - Cost money: it stops at Google's free amount, 1,000 questions a month.
 - Put a key or a friend's id in the repo.
 

@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 WEEKS, PAGES = 4, 6  # that the calendar shows at a time, and how often one can turn: nearly half a year in all
 SHOWN = 30  # plans in the list, the soonest first
+WAITS = 30  # days that a plan stays after its own, for somebody to say whether they went
 THEN = r"(?:@\d{8})?(?:~\d+)?"  # at the end of what a button carries, for the patterns in bot.py
 
 
@@ -40,6 +41,11 @@ def split(data: str) -> tuple[str, Then]:
 def same(one: str, other: str) -> bool:
     """Whether two ideas are the same, whichever page of a station's places they show."""
     return one == other or (one[0] == other[0] == "o" and one.split(":")[1] == other.split(":")[1])
+
+
+def same_place(one: str, other: str) -> bool:
+    """Whether two ideas are about the same hike or station, such as half a day at a station and the station itself."""
+    return one.split(":")[1] == other.split(":")[1]
 
 
 def weeks(first: date, page: int) -> list[list[date]]:
