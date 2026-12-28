@@ -5,6 +5,7 @@ import re
 from collections.abc import Sequence
 from datetime import date, datetime
 from html import escape, unescape
+from itertools import groupby
 from urllib.parse import urlencode
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
@@ -37,6 +38,28 @@ SAYS = {
         "further_trip": "🧭 再遠一點",
         "hike_here": "⛰️ 爬山",
         "plan": "📅 排日期",
+        "move": "📅 換日期",
+        "keep": "📌 加入計畫",
+        "kept": "📌 加入計畫了。打 /plans 可以看全部。",
+        "over": "那天已經過了。",
+        "change_plan": "✏️ 改計畫",
+        "how_to_change": "選別的點子或日期。看到喜歡的再按 ✅，計畫才會改。",
+        "instead_of": "✅ {}改成這個",
+        "these_places": "✅ 改去這些景點",
+        "changed": "✅ 改好了。",
+        "leave_it": "↩️ 不改了",
+        "changed_since": "這個計畫已經改過或取消了。打 /plans 看現在的。",
+        "plans": "看計畫、改計畫或取消",
+        "see_plans": "📌 看所有計畫",
+        "all_plans": "📌 <b>計畫</b>",
+        "no_plans": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
+        "more_plans": "……還有 {} 個，日子更晚。",
+        "look_at_plans": "點一個計畫，看最新的預報、改計畫或取消。",
+        "gone": "❔ 資料裡已經沒有的點子",
+        "that_plan": "原本的計畫",
+        "cancel": "❌ 取消計畫",
+        "cancelled": "❌ 取消了。",
+        "undo": "↩️ 已取消 · 復原",
         "which_day": "📅 {}，哪一天去？",
         "which_day_at_all": "📅 哪一天去？",
         "not_that_day": "📅 {day}不適合{what}：{why}。換哪一天？",
@@ -63,9 +86,11 @@ SAYS = {
         "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n"
         "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
         "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n"
-        "📅 不是今天要去？按「排日期」選一天，我就照那天排。天氣預報只到大約三天後，更遠的日子出發前要再看一次。\n\n"
-        "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/lang switch to English\n\n"
-        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山，還有你選的語言。",
+        "📅 不是今天要去？按「排日期」選一天，我就照那天排，也記在計畫裡。天氣預報只到大約三天後，"
+        "更遠的日子出發前要再看一次。\n\n"
+        "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/plans 看計畫、改計畫或取消\n"
+        "/lang switch to English\n\n"
+        "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、還沒過的計畫，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
         "draw": "抽一個捷運站",
@@ -170,6 +195,28 @@ SAYS = {
         "further_trip": "🧭 A bit farther",
         "hike_here": "⛰️ Hike here",
         "plan": "📅 Plan a day",
+        "move": "📅 Change the day",
+        "keep": "📌 Add to plans",
+        "kept": "📌 Added. Send /plans to see all of them.",
+        "over": "That day is over.",
+        "change_plan": "✏️ Change the plan",
+        "how_to_change": "Look for another idea or day. The plan changes once you tap ✅ on one that you like.",
+        "instead_of": "✅ This instead of {}",
+        "these_places": "✅ These places instead",
+        "changed": "✅ Changed.",
+        "leave_it": "↩️ Keep it as it is",
+        "changed_since": "This plan has been changed or cancelled since. Send /plans to see what there is now.",
+        "plans": "See, change or cancel the plans",
+        "see_plans": "📌 See all plans",
+        "all_plans": "📌 <b>Plans</b>",
+        "no_plans": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
+        "more_plans": "… and {} more, for later days.",
+        "look_at_plans": "Tap a plan for the newest forecast, or to change or cancel it.",
+        "gone": "❔ An idea that is no longer in my data",
+        "that_plan": "the plan",
+        "cancel": "❌ Cancel the plan",
+        "cancelled": "❌ Cancelled.",
+        "undo": "↩️ Cancelled · undo",
         "which_day": "📅 {}: which day?",
         "which_day_at_all": "📅 Which day?",
         "not_that_day": "📅 {day} won't do for {what}: {why}. Which other day?",
@@ -197,11 +244,12 @@ SAYS = {
         "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n"
         "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
         "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n"
-        "📅 Not for today? Tap “Plan a day” and choose one, and I plan for that day. The forecast reaches only about "
-        "three days ahead, so for a later one look at the weather again before you go.\n\n"
-        "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n/lang 換成中文\n\n"
-        "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, and "
-        "the language you chose.",
+        "📅 Not for today? Tap “Plan a day” and choose one: I plan for that day, and keep it with the plans. The "
+        "forecast reaches only about three days ahead, so for a later one look at the weather again before you go.\n\n"
+        "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n"
+        "/plans see, change or cancel them\n/lang 換成中文\n\n"
+        "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, its plans "
+        "until their day is over, and the language you chose.",
         "sources": "Data: ",
         "language": "OK, English from now on.",
         "draw": "Draw a metro station",
@@ -303,6 +351,7 @@ PARK_SITE = "https://www.ymsnp.gov.tw/ch"
 SCENIC_SITE = "https://www.northguan-nsa.gov.tw/"
 NEW_TAIPEI_SITE = "https://newtaipei.travel"
 UNDER_A_PICTURE = 1024
+SIGNS = {"i": "⛰️", "j": "⛰️", "o": "🚇", "s": "🧭"}  # of the ideas that can be planned: plan.py says which they are
 LONG = 90  # characters of a line in New Taipei's list
 
 
@@ -338,6 +387,56 @@ def not_that_day(what: Station | Hike, day: date, today: date, why: str, languag
         what=f"<b>{_named(what, language)}</b>",
         why=says[f"not_{why}"],
     )
+
+
+def plans(
+    ideas: Sequence[tuple[str, date, Station | Hike | None]],
+    more: int,
+    today: date,
+    language: str,
+) -> str:
+    """What the chat plans, by day: each idea as a button carries it, its day, and the hike or the station, unless
+    that's gone."""
+    says = SAYS[language]
+    parts = [[says["all_plans" if ideas else "no_plans"]]]
+    for day, those in groupby(ideas, key=lambda one: one[1]):
+        title = says["today"].format(day=first_up(the_day(day, today, language)))
+        parts.append([title, *(_planned(idea, what, language) for idea, _, what in those)])
+    if more:
+        parts.append([says["more_plans"].format(more)])
+    if ideas:
+        parts.append([f"<i>{says['look_at_plans']}</i>"])
+    return _message(*parts)
+
+
+def _planned(idea: str, what: Station | Hike | None, language: str) -> str:
+    says = SAYS[language]
+    if what is None:
+        return says["gone"]
+    name = _named(what, language)
+    return f"{SIGNS[idea[0]]} {says['half_day'].format(name) if idea[0] in 'js' else name}"
+
+
+def on_a_plan(idea: str, day: date, what: Station | Hike | None, language: str) -> str:
+    """The same on a button, which has less room, with its day."""
+    name = SAYS[language]["gone"] if what is None else f"{SIGNS[idea[0]]} {_short(what, language)}"
+    return f"{name} · {day.month}/{day.day}" if language == CHINESE else f"{name} · {day.day} {day:%b}"
+
+
+def instead_of(what: Station | Hike | None, language: str) -> str:
+    """On the button that puts another idea in the place of a plan."""
+    says = SAYS[language]
+    return says["instead_of"].format(says["that_plan"] if what is None else _short(what, language))
+
+
+def gone(day: date, today: date, language: str) -> str:
+    """A plan whose hike or station the data no longer has."""
+    says = SAYS[language]
+    return _message([says["gone"]], [says["today"].format(day=first_up(the_day(day, today, language)))])
+
+
+def _short(what: Station | Hike, language: str) -> str:
+    return what.name if language == CHINESE else what.english
 
 
 def no_hike_then(day: date, today: date, language: str) -> str:
