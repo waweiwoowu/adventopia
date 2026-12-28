@@ -25,6 +25,18 @@ def weeks(first: date, page: int) -> list[list[date]]:
     return [[monday + timedelta(weeks=week, days=day) for day in range(7)] for week in range(WEEKS)]
 
 
+def months(first: date, page: int) -> dict[date, list[list[date | None]]]:
+    """The same page by months, each by its first day. A week in two months has a row in both. None is for a day of the
+    other month, or before the first that will do."""
+    found: dict[date, list[list[date | None]]] = {}
+    for week in weeks(first, page):
+        for month in dict.fromkeys(day.replace(day=1) for day in week):
+            row = [day if day >= first and day.replace(day=1) == month else None for day in week]
+            if any(row):
+                found.setdefault(month, []).append(row)
+    return found
+
+
 def page_of(day: date, first: date) -> int:
     """The page that shows the day."""
     monday = first - timedelta(days=first.weekday())

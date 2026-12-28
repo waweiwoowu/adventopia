@@ -291,6 +291,7 @@ def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[s
         "html": text,
         "text": html.unescape(bare),
         "buttons": buttons_of(given),
+        "rows": json.loads(given["reply_markup"])["inline_keyboard"] if "reply_markup" in given else [],
     }
 
 
@@ -1405,9 +1406,27 @@ class Proof:
             shown = [monday + timedelta(days=28 * page + n) for n in range(28)]
             turns = [f"c:{to}:{idea}" for to in (page - 1, page + 1) if 0 <= to < 6]
             assert carried == [*(f"w:{idea}@{one:%Y%m%d}" for one in shown if one >= first), *turns], carried
+            self.check_the_calendar(question, language)
             if wanted in carried:
                 return question, wanted, day
         raise AssertionError(f"{day} isn't in the calendar")
+
+    def check_the_calendar(self, number: int, language: str) -> None:
+        """That each day is below its own year and month, and in the column of its weekday."""
+        title, *rows, _ = self.telegram.sent[number]["rows"]
+        names = [button["text"] for button in rows.pop(0)]
+        assert names == (list("一二三四五六日") if language == "zh" else ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]), (
+            names
+        )
+        for row in [title, *rows]:
+            if len(row) == 1:
+                [title] = row
+                continue
+            for column, button in enumerate(row):
+                if button["callback_data"] != "x":
+                    day = datetime.strptime(button["callback_data"].partition("@")[2], "%Y%m%d").date()
+                    above = f"{day.year} 年 {day.month} 月" if language == "zh" else f"{day:%B} {day.year}"
+                    assert (title["text"], button["text"], column) == (above, f"{day.day}", day.weekday()), (title, day)
 
     def plan(self, number: int, person: int, day: date | None, name: str = "") -> tuple[int, date, bool]:
         """Taps 📅 on a message and chooses the day. Gives the number of the message that is for the day, the day, and

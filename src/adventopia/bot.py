@@ -206,7 +206,7 @@ class Bot:
         await update.callback_query.answer(SAYS[language]["no_longer"])
 
     async def _nothing(self, update: Update, context: Context) -> None:
-        """What only fills the calendar: the weekdays, and the days that are over."""
+        """What only fills the calendar: the months, the weekdays, and the days that are over."""
         assert update.callback_query is not None
         await update.callback_query.answer()
 
@@ -526,18 +526,17 @@ def _plan(idea: str, language: str) -> InlineKeyboardButton:
 
 
 def _days(idea: str, first: date, page: int, language: str) -> list[list[InlineKeyboardButton]]:
-    """A page of the calendar, from the first day on that will do."""
+    """A page of the calendar, from the first day on that will do, with the year and the month above its days."""
     says, page = SAYS[language], min(page, plan.PAGES - 1)
-    rows = [[_button(name, "x") for name in texts.weekdays(language)]]
-    for week in plan.weeks(first, page):
-        rows.append(
-            [
-                _button(texts.in_the_calendar(day, language), plan.on(f"w:{idea}", day))
-                if day >= first
-                else _button("·", "x")
-                for day in week
-            ]
-        )
+    rows: list[list[InlineKeyboardButton]] = []
+    for month, weeks in plan.months(first, page).items():
+        rows.append([_button(texts.month(month, language), "x")])
+        if len(rows) == 1:
+            rows.append([_button(name, "x") for name in texts.weekdays(language)])
+        for week in weeks:
+            rows.append(
+                [_button(f"{day.day}", plan.on(f"w:{idea}", day)) if day else _button("·", "x") for day in week]
+            )
     turn = [("earlier", page - 1), ("later_days", page + 1)]
     rows.append([_button(says[where], f"c:{to}:{idea}") for where, to in turn if 0 <= to < plan.PAGES])
     return rows

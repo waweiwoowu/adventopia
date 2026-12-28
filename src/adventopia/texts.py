@@ -42,7 +42,7 @@ SAYS = {
         "not_that_day": "📅 {day}不適合{what}：{why}。換哪一天？",
         "other_day": "🗓 選別天",
         "weekdays": "一二三四五六日",
-        "first_of": "{month}/1",
+        "month": "{year} 年 {month} 月",
         "earlier": "⬅️ 往前",
         "later_days": "往後 ➡️",
         "nearest_hike": "⛰️ 最近的山",
@@ -175,7 +175,7 @@ SAYS = {
         "not_that_day": "📅 {day} won't do for {what}: {why}. Which other day?",
         "other_day": "🗓 Another day",
         "weekdays": "Mo Tu We Th Fr Sa Su",
-        "first_of": "1 {name}",
+        "month": "{name} {year}",
         "earlier": "⬅️ Earlier",
         "later_days": "Later ➡️",
         "nearest_hike": "⛰️ Nearest hike",
@@ -345,16 +345,14 @@ def no_hike_then(day: date, today: date, language: str) -> str:
 
 
 def weekdays(language: str) -> list[str]:
-    """What stands above the calendar, from Monday on."""
+    """What stands above the columns of the calendar, from Monday on."""
     says = SAYS[language]["weekdays"]
     return says.split() if " " in says else list(says)
 
 
-def in_the_calendar(day: date, language: str) -> str:
-    """Its number, and on the first of a month also which month begins."""
-    if day.day > 1:
-        return f"{day.day}"
-    return SAYS[language]["first_of"].format(month=day.month, name=f"{day:%b}")
+def month(day: date, language: str) -> str:
+    """What stands above the days of its month in the calendar."""
+    return SAYS[language]["month"].format(year=day.year, month=day.month, name=f"{day:%B}")
 
 
 def stations(line: str, language: str) -> str:
