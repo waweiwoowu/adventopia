@@ -174,10 +174,12 @@ and for a slip such as 丁溪 it offers similar names.
   weather and daylight are the same. If it leaves out a nearer one, it says which and why.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
-- **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, its plans, until 30 days after their day, those that you say came true, which of its own messages
-  lists the plans, and each person's language, and nothing else. It doesn't keep who planned or went. It reminds nobody
-  of a plan. Google gets only the names and points of the places, and the points where hikes end.
+- **Private:** it answers its owner, and the friends and groups that the owner lets in. Anybody else who presses START
+  learns their own Telegram id and where this code is, and gets no other answer. It writes first only to tell a friend
+  that they're in, and reminds nobody of a plan. It remembers each chat's last stations and hikes, its plans, until 30
+  days after their day, those that you say came true, which of its own messages lists the plans, each person's language,
+  and the ids of those whom the owner let in, and nothing else. It keeps no names, and not who planned or went. Google
+  gets only the names and points of the places, and the points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
   calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too. So do
@@ -189,8 +191,28 @@ You need Docker, and a token, which [@BotFather](https://t.me/BotFather) gives y
 
 1. Copy `.env.production.example` to `.env.production`, and put the token in it.
 2. Start the bot: `docker compose up -d --build --wait --wait-timeout 90`
-3. Send it `/draw`. It doesn't answer yet, but its log says which chat wrote: `docker compose logs`
-4. Put that id in `.env.production`, start the bot again as in step 2, and send `/draw`.
+3. Press START in its chat. It tells you your Telegram id.
+4. Put that id in `.env.production` as `OWNER_TELEGRAM_ID`, start the bot again as in step 2, and send `/draw`.
+
+It's your bot now, and answers nobody else. `/whitelist` in your chat with it shows whom you have let in, and how to
+change that:
+
+```
+🔑 白名單
+
+Ben · 123456789
+👥 爬山團 · -1001234567890
+
+[ ⬜ Ben ]
+```
+
+- **To let a friend in,** ask them to press START in the bot's chat and to send you the id that it tells them. Then send
+  the bot `/whitelist 123456789`, and it tells them that they're in. `/whitelist remove 123456789` is the opposite. What
+  they had planned stays, for when they come back.
+- **A friend has plans of their own,** and their own last stations, hikes and language. Nobody sees another's.
+- **A group is in once you have used the bot there,** and then everyone in it can use it. Friends can't let in others.
+- **Your key for Google is yours:** only your half days ask it, until you tap a friend's name on that list. ⬜ then turns
+  to ✅. The others' half days say that nobody checked the hours. In a group, it's whoever wrote or tapped that counts.
 
 In a group, send `/draw@its_name`, as Telegram's menu of commands does. Without the name, Telegram gives it to the bot
 only if that was the last bot to write there. Leave the bot's privacy mode on, as BotFather sets it: Telegram then gives
@@ -222,8 +244,8 @@ the pages of both cities, the park and the scenic area, and Google, which writes
 1,000 stations, 750 hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from
 the park, New Taipei or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names
 and numbers, the nearest hike and half day from each, plans for days up to 60 days ahead and for days that are over,
-buttons that are gone, four restarts, and that strangers get no answer, in about a minute. The first run takes longer,
-since it downloads what the image is made of.
+buttons that are gone, four restarts, the whitelist, and that strangers get only their id, in about a minute. The first
+run takes longer, since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 

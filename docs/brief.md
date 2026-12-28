@@ -92,27 +92,43 @@ you were there.
 - **It's the chat's, like the plans:** in a group, one of you says it for all. The bot doesn't keep who.
 - **🏁 can be undone** on the same message.
 
+## Eighth piece
+
+`/whitelist` lets your friends in. Only you have it, as the owner whose id is in the env file.
+
+- **By their Telegram id:** a friend presses START, gets their id with a button that copies it, and sends it to you on
+  LINE. You send `/whitelist` and the id, and the bot tells them that they're in.
+- **On their own:** each friend has their own plans, history and language.
+- **A group comes in when you use the bot there,** and then everyone in it can use it. Friends can't let in others.
+- **Google's free questions are yours.** You let a friend use them with a tap on their name. Until then, their half days
+  come with hours that nobody checked.
+- **Strangers** learn their own id and where the code is, since anybody can run a bot of their own.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
 - 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
 - From each of the 155 stations, the buttons give a hike and half a day.
 - You have planned a day out with friends on staging, for a day that isn't today, and changed one in `/plans`.
-- A stranger gets no answer.
+- A stranger gets only their own id, and where the code is.
+- You have let a friend in, and they have drawn something on their own.
 - It still draws after a restart, and without its data sources.
 
 ## Not now
 
 - A vote in the group, typed wishes.
+- A friend system: who your friends are, and whom you went with. In a group, you already share your plans. The command
+  `/friends` is free for it.
 - A button for "never again". 不適合我們 was one for two days: drawing again is enough for whoever is open to anything.
 
 ## Never
 
 - Send you up a hill in heavy rain, or too late to be down before dark. If no forecast reaches the day yet, it says so.
 - Show a place as open when nobody checked. It says so.
-- Write first, or answer strangers.
-- Keep where you are. It remembers only a chat's ideas and plans, where it has been if somebody says so, and a person's
-  language.
+- Write first, except to tell a friend that you have let them in.
+- Tell strangers more than their own id and where the code is.
+- Keep where you are. It remembers only a chat's ideas and plans, where it has been if somebody says so, a person's
+  language, and the ids of those you let in.
 - Cost money: it stops at Google's free amount, 1,000 questions a month.
 - Put a key or a friend's id in the repo.
 

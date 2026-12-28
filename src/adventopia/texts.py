@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from html import escape, unescape
 from itertools import groupby
@@ -185,6 +185,26 @@ SAYS = {
         "loose": "順序隨意，先關的排在前面。",
         "googled": "營業時間與餐廳來自 Google Maps，出發前再看一次。",
         "no_trip": "看了幾站，這段時間都沒有開著的景點。",
+        "stranger": "🔒 這是私人機器人，開通後才能用。\n\n"
+        "你的 Telegram ID 是 <code>{id}</code>。是朋友介紹你來的話，把它傳給對方，開通後我會告訴你。\n\n"
+        '不是的話也沒關係：程式是公開的，你可以<a href="{code}">自己架一個</a>。',
+        "copy_id": "📋 複製我的 ID",
+        "welcome": "✅ 開通了，可以用了！",
+        "whitelist": "白名單：誰能用這個機器人",
+        "all_members": "🔑 <b>白名單</b>",
+        "no_members": "除了你，還沒有別人能用。",
+        "how_to_let_in": "加人：請對方打開 {link} 按 START，把看到的 ID 傳給你，"
+        "你再打 <code>/whitelist 123456789</code>\n"
+        "移除：<code>/whitelist remove 123456789</code>\n"
+        "群組：你在那裡用過我，那裡的人就都能用。",
+        "who_asks_google": "下面打 ✅ 的人，能用你的 Google 金鑰查營業時間。點名字就能開關。",
+        "no_key": "現在沒有設定金鑰，所以還沒有人用得到。",
+        "is_in": "✅ {who} 可以用了，我也告訴對方了。",
+        "is_in_unseen": "✅ {who} 在白名單上了，但我還不能傳訊息給對方。請對方打開 {link} 按 START。",
+        "was_in": "{who} 本來就能用。",
+        "is_off": "❌ {who} 不在白名單上了。",
+        "was_off": "{who} 不在白名單上。",
+        "no_id": "這不是 Telegram ID。ID 只有數字，例如 <code>/whitelist 123456789</code>",
     },
     ENGLISH: {
         "minutes": "{} min walk",
@@ -360,9 +380,32 @@ SAYS = {
         "loose": "In any order: what closes first is at the top.",
         "googled": "Hours and restaurants are from Google Maps: look again before you go.",
         "no_trip": "I looked at a few stations, and nothing there is open at that time.",
+        "stranger": "🔒 This is a private bot: you can use it once you're let in.\n\n"
+        "Your Telegram id is <code>{id}</code>. If a friend told you about me, send it to them, and I'll tell you when "
+        "you're in.\n\n"
+        'If not, the code is public, and you can <a href="{code}">run your own</a>.',
+        "copy_id": "📋 Copy my id",
+        "welcome": "✅ You're in!",
+        "whitelist": "The whitelist: who may use this bot",
+        "all_members": "🔑 <b>Whitelist</b>",
+        "no_members": "Nobody but you can use me yet.",
+        "how_to_let_in": "To add somebody: they open {link}, press START and send you the id that they see. "
+        "Then send me <code>/whitelist 123456789</code>\n"
+        "To remove them: <code>/whitelist remove 123456789</code>\n"
+        "A group: once you've used me there, everyone in it can.",
+        "who_asks_google": "Below, ✅ is who may use your Google key for opening hours. Tap a name to change it.",
+        "no_key": "There is no key right now, so nobody can yet.",
+        "is_in": "✅ {who} is in, and I've told them.",
+        "is_in_unseen": "✅ {who} is on the whitelist, but I can't write to them yet. "
+        "Ask them to open {link} and press START.",
+        "was_in": "{who} was in already.",
+        "is_off": "❌ {who} is off the whitelist.",
+        "was_off": "{who} isn't on the whitelist.",
+        "no_id": "That's no Telegram id. It has only digits, as in <code>/whitelist 123456789</code>",
     },
 }
 ALERTS = {"陸上強風特報": "strong wind advisory", "濃霧特報": "dense fog advisory"}  # the others rule a hike out
+CODE = "https://github.com/waweiwoowu/adventopia"  # for whoever wants a bot of their own
 WEATHER_OFFICE = "https://opendata.cwa.gov.tw"
 FORECAST = "https://www.cwa.gov.tw/V8/{}/W/County/County.html?CID={}"  # C is the Chinese page, E the English
 COUNTIES = {TAIPEI_CITY: 63, NEW_TAIPEI: 65}  # their numbers there
@@ -709,6 +752,37 @@ def about(places: Places, hikes: Hikes, language: str) -> str:
         "Google Maps",
     ]
     return "\n".join([help, "", says["sources"] + ("、" if chinese else ", ").join(credits)])
+
+
+def stranger(id: int, language: str) -> str:
+    """What the bot tells whoever isn't on the whitelist: their id, which its owner needs for that."""
+    return SAYS[language]["stranger"].format(id=id, code=CODE)
+
+
+def members(names: Mapping[int, str], bot: str, key: bool, language: str) -> str:
+    """The whitelist, for the owner: the people and groups by their ids, with their names, and how to change it. `bot`
+    is the bot's own name, and `key` says whether it has one for Google."""
+    says = SAYS[language]
+    parts = [[says["all_members"]], [member(*one) for one in names.items()] or [says["no_members"]]]
+    parts.append([says["how_to_let_in"].format(link=_chat_with(bot))])
+    if any(id > 0 for id in names):
+        parts.append([says["who_asks_google"], *([] if key else [says["no_key"]])])
+    return _message(*parts)
+
+
+def member(id: int, name: str) -> str:
+    """Somebody on the whitelist, or a group, whose id begins with a minus. The name is empty if Telegram told none."""
+    group = "👥 " if id < 0 else ""
+    return f"{group}{_safe(name)} · <code>{id}</code>" if name else f"{group}<code>{id}</code>"
+
+
+def on_the_whitelist(what: str, id: int, name: str, bot: str, language: str) -> str:
+    """What the bot answers once its owner has let somebody in or taken them off."""
+    return SAYS[language][what].format(who=member(id, name), link=_chat_with(bot))
+
+
+def _chat_with(bot: str) -> str:
+    return _link(f"https://t.me/{bot}", f"t.me/{bot}")
 
 
 def _safe(text: str) -> str:

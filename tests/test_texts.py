@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from adventopia import draw, plan, texts
-from adventopia.__main__ import Discreet, allowed_chats
+from adventopia.__main__ import Discreet, owner_in
 from adventopia.draw import Outing
 from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, Hike
 from adventopia.hikes import load as load_hikes
@@ -139,6 +139,41 @@ def test_the_menu() -> None:
     for stations in Metro(load().stations.values()).lines.values():  # no two buttons of a line say the same
         for language in ("zh", "en"):
             assert len({texts.on_a_button(one, False, language) for one in stations}) == len(stations)
+
+
+def test_whoever_is_not_on_the_whitelist_is_told_their_id() -> None:
+    chinese, english = texts.stranger(6666, "zh"), texts.stranger(6666, "en")
+    assert "你的 Telegram ID 是 <code>6666</code>。" in chinese and "Your Telegram id is <code>6666</code>." in english
+    assert all(f'<a href="{texts.CODE}">' in text for text in (chinese, english))
+
+
+def test_the_whitelist() -> None:
+    lines = texts.members({1002: "Ben & <Co>", 1003: "", -2002: "爬山團"}, "a_bot", True, "zh").split("\n")
+    assert lines[:6] == [
+        "🔑 <b>白名單</b>",
+        "",
+        "Ben &amp; &lt;Co&gt; · <code>1002</code>",
+        "<code>1003</code>",
+        "👥 爬山團 · <code>-2002</code>",
+        "",
+    ]
+    assert '<a href="https://t.me/a_bot">t.me/a_bot</a>' in lines[6] and lines[-1].endswith("點名字就能開關。")
+    assert texts.members({1003: ""}, "a_bot", False, "zh").endswith("現在沒有設定金鑰，所以還沒有人用得到。")
+    for nobody in ({}, {-2002: "爬山團"}):  # for whom one could turn Google on
+        assert "Google" not in texts.members(nobody, "a_bot", False, "en")
+    assert "Nobody but you can use me yet." in texts.members({}, "a_bot", True, "en")
+
+
+def test_what_the_owner_is_told_about_somebody() -> None:
+    said = texts.on_the_whitelist("is_in", 1002, "Ben", "a_bot", "zh")
+    assert said == "✅ Ben · <code>1002</code> 可以用了，我也告訴對方了。"
+    unseen = texts.on_the_whitelist("is_in_unseen", 1003, "", "a_bot", "en")
+    assert unseen.startswith("✅ <code>1003</code> is on the whitelist, but") and 'href="https://t.me/a_bot"' in unseen
+
+
+def test_the_longest_whitelist_fits_into_a_message() -> None:
+    many = {10**15 + number: "陳" * 20 for number in range(50)}
+    assert all(len(texts.members(many, "a" * 32, False, language)) <= 4096 for language in ("zh", "en"))
 
 
 TOASTS = (
@@ -574,11 +609,23 @@ def test_the_language_is_at_first_that_of_the_persons_telegram(code: str | None,
     assert texts.language(code) == language
 
 
-def test_the_list_of_chats() -> None:
-    assert allowed_chats(" 1001, -1002,\n1003 ") == {1001, -1002, 1003}
-    assert allowed_chats("  ") == frozenset()
-    with pytest.raises(SystemExit, match="@anna is not a chat's id"):
-        allowed_chats("1001 @anna")
+def test_whose_bot_it_is() -> None:
+    assert owner_in({"OWNER_TELEGRAM_ID": " 1001 "}) == 1001
+    assert owner_in({}) is owner_in({"OWNER_TELEGRAM_ID": " ", "TELEGRAM_ALLOWED_CHAT_IDS": ""}) is None
+    for wrong in ("@anna", "-1002", "1001, 1002", "123456:a-token"):
+        with pytest.raises(SystemExit, match="OWNER_TELEGRAM_ID must be one person's id") as refused:
+            owner_in({"OWNER_TELEGRAM_ID": wrong})
+        assert wrong not in str(refused.value)  # it may be a secret in the wrong line
+
+
+def test_the_older_name_of_that_setting_still_works_for_one_person() -> None:
+    before = "TELEGRAM_ALLOWED_CHAT_IDS"
+    assert owner_in({before: "1001"}) == 1001
+    assert owner_in({before: "1001", "OWNER_TELEGRAM_ID": "1002"}) == 1002
+    for several in ("1001, -1002", "-1002", "1001 1003"):
+        assert owner_in({before: several, "OWNER_TELEGRAM_ID": "1002"}) == 1002
+        with pytest.raises(SystemExit, match=f"{before} is now OWNER_TELEGRAM_ID"):
+            owner_in({before: several})
 
 
 def test_the_token_never_gets_into_the_log() -> None:

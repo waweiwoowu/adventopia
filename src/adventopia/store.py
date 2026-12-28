@@ -1,7 +1,8 @@
 """What the bot remembers, in one SQLite file: each chat's last stations and hikes, its plans, those of them that it has
-done, the number of the message that last listed the plans, and each person's language. Nothing else of anybody: no
-names, not who planned or went, no messages, and not where anybody is. It also has Telegram's name for each hike's map
-that Telegram got, and how many questions Google got on each day.
+done, the number of the message that last listed the plans, and each person's language; and the whitelist, with the ids
+of the people and groups that may use the bot, and who of them may ask Google. Nothing else of anybody: no names, not
+who planned or went, no messages, and not where anybody is. It also has Telegram's name for each hike's map that
+Telegram got, and how many questions Google got on each day.
 
 A file from before 27 December 2026 also has the table `excluded`, with what a chat had said isn't for it. Nothing reads
 that any more."""
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS done (number INTEGER PRIMARY KEY, chat INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS done_chat ON done (chat, day);
 CREATE TABLE IF NOT EXISTS listed (chat INTEGER PRIMARY KEY, message INTEGER NOT NULL, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS whitelist (number INTEGER PRIMARY KEY, id INTEGER NOT NULL UNIQUE, google INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS asked (day TEXT PRIMARY KEY, times INTEGER NOT NULL) WITHOUT ROWID;
 """
@@ -154,6 +156,26 @@ class Store:
     def speaks(self, person: int, language: str) -> None:
         with self._db:
             self._db.execute("INSERT OR REPLACE INTO person (id, language) VALUES (?, ?)", (person, language))
+
+    def whitelist(self) -> dict[int, bool]:
+        """The people and groups that may use the bot besides its owner, by their ids, in the order in which they came.
+        With whether they may ask Google, which only people can."""
+        rows = self._db.execute("SELECT id, google FROM whitelist ORDER BY number")
+        return {id: bool(google) for id, google in rows}
+
+    def let_in(self, id: int) -> bool:
+        """Puts them on the whitelist, at first without Google. Gives whether that is new."""
+        with self._db:
+            return self._db.execute("INSERT OR IGNORE INTO whitelist (id, google) VALUES (?, 0)", (id,)).rowcount > 0
+
+    def take_off(self, id: int) -> bool:
+        """The opposite. What they had planned and done stays, for when they come back."""
+        with self._db:
+            return self._db.execute("DELETE FROM whitelist WHERE id = ?", (id,)).rowcount > 0
+
+    def lets_google(self, person: int, may: bool) -> None:
+        with self._db:
+            self._db.execute("UPDATE whitelist SET google = ? WHERE id = ?", (may, person))
 
     def file(self, picture: bytes) -> str | None:
         """Telegram's name for the picture, if it got it before. A map that is drawn again is another picture."""

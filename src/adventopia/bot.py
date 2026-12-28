@@ -1,8 +1,11 @@
-"""The Telegram bot. It answers only the chats on its list, and never writes first."""
+"""The Telegram bot. It answers its owner, and the people and groups on the owner's whitelist. It never writes first,
+except to tell somebody that the owner has let them in."""
 
+import asyncio
 import contextlib
 import logging
 import random
+import re
 import time
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -12,6 +15,8 @@ from typing import Any
 
 from telegram import (
     BotCommand,
+    BotCommandScopeChat,
+    CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LinkPreviewOptions,
@@ -52,6 +57,8 @@ log = logging.getLogger(__name__)
 
 COMMANDS = ("draw", "hike", "trip", "mrt", "plans", "lang", "start")
 PATIENCE = 30  # seconds for Telegram to answer after it got a picture: it can take more than the library's 5
+START = re.compile(r"/start\b")
+ID = re.compile(r"-?[1-9]\d{0,15}")  # Telegram's are shorter than 2**52; that of a group has a minus
 
 type Context = ContextTypes.DEFAULT_TYPE
 
@@ -79,12 +86,12 @@ class Bot:
         outside: Outside,
         google: Google | None,
         store: Store,
-        allowed: frozenset[int],
+        owner: int | None,
     ) -> None:
         self.places, self.hikes, self.outside, self.google = places, hikes, outside, google
         self.metro, self.names = Metro(places.stations.values()), Names(places.stations.values())
-        self.store, self.allowed = store, allowed
-        self._strangers: set[int] = set()
+        self.store, self.owner = store, owner
+        self._strangers: dict[int, str] = {}  # and the language of each, for when the owner lets them in
 
     def application(self, token: str, api: str, alive: Path) -> Application[Any, Any, Any, Any, Any, Any]:
         app = (
@@ -100,7 +107,7 @@ class Bot:
                     do_quote=False,
                 )
             )
-            .post_init(_name_the_commands)
+            .post_init(self._name_the_commands)
             .post_shutdown(self._close)
             .build()
         )
@@ -112,6 +119,8 @@ class Bot:
         app.add_handler(CommandHandler("plans", self._plans))
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
+        only_here = filters.User(self.owner) & filters.ChatType.PRIVATE  # nobody else is to see the names
+        app.add_handler(CommandHandler("whitelist", self._whitelist, only_here))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._typed))
         # Each of these can end in a day that somebody chose, and the number of a plan that they are changing. And it
         # begins with "w:" if it's an answer to the question for the day, which is then no longer needed.
@@ -138,19 +147,83 @@ class Bot:
         app.add_handler(CallbackQueryHandler(self._which_day, pattern=r"^p:"))
         app.add_handler(CallbackQueryHandler(self._calendar, pattern=r"^c:\d:"))
         app.add_handler(CallbackQueryHandler(self._nothing, pattern=r"^x$"))
+        app.add_handler(CallbackQueryHandler(self._lets_google, pattern=r"^a:\d+:[01]$"))
         app.add_handler(CallbackQueryHandler(self._no_longer))  # any other
         app.add_error_handler(_log)
         return app
 
     async def _only_the_allowed(self, update: Update, context: Context) -> None:
-        """Lets nothing through from another chat: no answer, not even to a tap."""
-        chat = update.effective_chat
-        if chat is not None and chat.id in self.allowed:
+        """Lets through the owner, and the people and groups on the whitelist. Nobody else gets an answer, not even to a
+        tap; but whoever presses START is told their id, which the owner needs to let them in."""
+        chat, person, message = update.effective_chat, update.effective_user, update.message
+        if chat is None or person is None:
+            raise ApplicationHandlerStop
+        if person.id == self.owner or chat.id in self.store.whitelist():
             return
-        if chat is not None and chat.id not in self._strangers and len(self._strangers) < 1000:
-            self._strangers.add(chat.id)
-            log.warning("No answer to chat %s (%s): it isn't in TELEGRAM_ALLOWED_CHAT_IDS", chat.id, chat.type)
+        if chat.id not in self._strangers and len(self._strangers) < 1000:
+            self._strangers[chat.id] = texts.language(person.language_code)
+            log.warning("Chat %s (%s) isn't on the whitelist", chat.id, chat.type)
+        if chat.type == ChatType.PRIVATE and message is not None and START.match(message.text or ""):
+            _, language = self._heard(update)
+            copy = InlineKeyboardButton(SAYS[language]["copy_id"], copy_text=CopyTextButton(f"{chat.id}"))
+            await message.reply_text(texts.stranger(chat.id, language), reply_markup=InlineKeyboardMarkup([[copy]]))
         raise ApplicationHandlerStop
+
+    async def _whitelist(self, update: Update, context: Context) -> None:
+        """The owner's: shows who else may use the bot, lets somebody in by their id, or takes them off."""
+        message, language = await self._asked(update)
+        buttons = None
+        match [word.lower() for word in context.args or ["list"]]:
+            case ["list"]:
+                text, buttons = await self._members(context, language)
+            case ["remove" | "rm" | "del", id] if ID.fullmatch(id):
+                what = "is_off" if self.store.take_off(int(id)) else "was_off"
+                text = await _about_member(what, int(id), context, language)
+            case [id] if ID.fullmatch(id) and int(id) > 0:  # a group comes in once the owner uses the bot there
+                what = "was_in"
+                if int(id) != self.owner and self.store.let_in(int(id)):
+                    what = "is_in" if await self._welcomes(int(id), context) else "is_in_unseen"
+                text = await _about_member(what, int(id), context, language)
+            case _:
+                text = SAYS[language]["no_id"]
+        await message.reply_text(text, reply_markup=buttons)
+
+    async def _members(self, context: Context, language: str) -> tuple[str, InlineKeyboardMarkup | None]:
+        """The whitelist, with a switch for each person: whether they may ask Google."""
+        whitelist = self.store.whitelist()
+        names = dict(zip(whitelist, await asyncio.gather(*(_name(id, context) for id in whitelist)), strict=True))
+        switches = [
+            _button(f"{'✅' if may else '⬜'} {names[id] or id}", f"a:{id}:{0 if may else 1}")
+            for id, may in whitelist.items()
+            if id > 0
+        ]
+        text = texts.members(names, context.bot.username, self.google is not None, language)
+        return text, InlineKeyboardMarkup(_rows(switches, 2)) if switches else None
+
+    async def _lets_google(self, update: Update, context: Context) -> None:
+        """Turns one of those switches."""
+        message, language = await self._asked(update)
+        if _person(update).id == self.owner:  # only the owner has them, but a tap can be made up
+            person, may = map(int, _tapped(update))
+            self.store.lets_google(person, bool(may))
+            await _edit(message, *await self._members(context, language))
+
+    async def _welcomes(self, person: int, context: Context) -> bool:
+        """Tells somebody that they're in: their START still waits for its answer. Gives whether that got through, since
+        Telegram lets no bot write to people who never pressed it."""
+        language = self.store.language(person) or self._strangers.get(person, CHINESE)
+        text, buttons = self._introduction(language)
+        try:
+            await context.bot.send_message(person, f"{SAYS[language]['welcome']}\n\n{text}", reply_markup=buttons)
+        except TelegramError as error:
+            log.warning("Can't tell %s that they're in: %r", person, error)
+            return False
+        return True
+
+    def _googles(self, update: Update) -> Google | None:
+        """Google, if whoever wrote or tapped may ask it: the owner, and those whom the owner lets."""
+        person = _person(update).id
+        return self.google if person == self.owner or self.store.whitelist().get(person) else None
 
     async def _draw(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
@@ -238,7 +311,7 @@ class Bot:
         """The same hike or half day on the day that somebody chose for it, or why not."""
         message, language = await self._asked(update)
         idea, (day, number) = _idea(update), _then(update)
-        found = await self._find(idea, day := day or _today())
+        found = await self._find(idea, day := day or _today(), self._googles(update))
         if found is None:
             return  # it's gone since that message
         if isinstance(found, str):
@@ -248,20 +321,20 @@ class Bot:
         await self._send(message, found, idea, self._chosen(update, message, idea, then), language)
         await self._answered(update, context)
 
-    async def _find(self, idea: str, day: date) -> Outing | Trip | Climb | str | None:
+    async def _find(self, idea: str, day: date, google: Google | None) -> Outing | Trip | Climb | str | None:
         """The hike or the half day on that day, or why it won't do then. None if it's gone from the data."""
         kind, key, *ids = idea.split(":")
         if kind == "s":
             if (station := self.places.stations.get(key)) is None:
                 return None
             here = trip.only(station, ids[0].split("+"))
-            return await trip.trip([here], datetime.now(TAIPEI), self.google, day) or "now"
+            return await trip.trip([here], datetime.now(TAIPEI), google, day) or "now"
         if (hike := self.hikes.hikes.get(key)) is None:
             return None
         news, now = await self.outside.news(), datetime.now(TAIPEI)
         if kind == "i":
             return draw.hike([hike], (), now, news, chosen=day) or draw.why_not(hike, now, news, day)
-        climb = await trip.climb([hike], (), now, news, self.google, day)
+        climb = await trip.climb([hike], (), now, news, google, day)
         return climb or draw.why_not(hike, now, news, day, dry=True)
 
     async def _nearest_hike(self, update: Update, context: Context) -> None:
@@ -354,15 +427,15 @@ class Bot:
         self.store.sent(picture, sent.photo[-1].file_id)
 
     async def _trip(self, update: Update, context: Context) -> None:
-        (message, language), then = await self._asked(update), _then(update)
+        (message, language), then, google = await self._asked(update), _then(update), self._googles(update)
         found: Trip | Climb | None = None
         if random.random() < trip.CLIMBS:
             news, recent = await self.outside.news(), self.store.recent_hikes(message.chat.id)
             hikes, now = self.hikes.hikes.values(), datetime.now(TAIPEI)
-            found = await trip.climb(hikes, recent, now, news, self.google, then.day)
+            found = await trip.climb(hikes, recent, now, news, google, then.day)
         if found is None:
             stations = draw.order(self.places.worth, self.store.recent(message.chat.id))
-            found = await trip.trip(stations, datetime.now(TAIPEI), self.google, then.day)
+            found = await trip.trip(stations, datetime.now(TAIPEI), google, then.day)
         if found is None:
             await _no_trip(message, language, "t", then)
         else:
@@ -381,7 +454,7 @@ class Bot:
         stations = [one for one, _ in near]
         if ids:
             stations[0] = trip.only(stations[0], ids[0].split("+"))
-        if (found := await trip.trip(stations, datetime.now(TAIPEI), self.google, then.day)) is None:
+        if (found := await trip.trip(stations, datetime.now(TAIPEI), self._googles(update), then.day)) is None:
             await _no_trip(message, language, f"t:{key}:{(int(number) + 1) % len(near)}", then)
         else:
             place, idea = stations.index(found.station), _idea_of(found)
@@ -593,7 +666,7 @@ class Bot:
             text, buttons = self._card(chat, what, int(seed), int(page), language, Then(day))
             await message.reply_text(text, reply_markup=buttons)
             return
-        found = None if what is None else DARK if day < today else await self._find(idea, day)
+        found = None if what is None else DARK if day < today else await self._find(idea, day, self._googles(update))
         if what is None or found is None:
             text = texts.gone(day, today, language)
             await message.reply_text(text, reply_markup=self._planned(idea, then, language))
@@ -744,14 +817,18 @@ class Bot:
 
     async def _help(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
+        text, buttons = self._introduction(language)
+        await message.reply_text(text, reply_markup=buttons)
+
+    def _introduction(self, language: str) -> tuple[str, InlineKeyboardMarkup]:
+        """What the bot does, and buttons to begin with."""
         says = SAYS[language]
         first = [
             [_button(says["first"], "d"), _button(says["first_hike"], "h")],
             [_button(says["first_trip"], "t"), _button(says["choose"], "m")],
             [_button(says["see_plans"], "q")],
         ]
-        text = texts.about(self.places, self.hikes, language)
-        await message.reply_text(text, reply_markup=InlineKeyboardMarkup(first))
+        return texts.about(self.places, self.hikes, language), InlineKeyboardMarkup(first)
 
     def _card(
         self, chat: int, station: Station, seed: int, number: int, language: str, then: Then = ANY
@@ -792,7 +869,20 @@ class Bot:
     def _heard(self, update: Update) -> tuple[Message, str]:
         message, person = update.effective_message, _person(update)
         assert message is not None  # only commands and the bot's own buttons come here
+        if person.id == self.owner and message.chat.type != ChatType.PRIVATE:
+            self.store.let_in(message.chat.id)  # where the owner uses the bot, everyone may
         return message, self.store.language(person.id) or texts.language(person.language_code)
+
+    async def _name_the_commands(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
+        """What Telegram lists when someone types a slash. In the owner's chat, /whitelist is there too."""
+        for language, code in ((ENGLISH, None), (CHINESE, "zh")):
+            commands = [BotCommand(name, SAYS[language][name]) for name in (*COMMANDS, "whitelist")]
+            await app.bot.set_my_commands(commands[:-1], language_code=code)
+            if self.owner is not None:
+                try:
+                    await app.bot.set_my_commands(commands, BotCommandScopeChat(self.owner), code)
+                except BadRequest as error:  # the owner has never pressed START
+                    log.warning("The owner's menu has no /whitelist until the next start: %r", error)
 
     async def _close(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
         await self.outside.close()
@@ -892,7 +982,7 @@ def _from[T](number: int, near: list[T]) -> list[T]:
     return near[number:] + near[:number]
 
 
-async def _edit(message: Message, text: str, buttons: InlineKeyboardMarkup) -> None:
+async def _edit(message: Message, text: str, buttons: InlineKeyboardMarkup | None) -> None:
     with _twice():
         await message.edit_text(text, reply_markup=buttons)
 
@@ -943,11 +1033,17 @@ def _person(update: Update) -> User:
     return update.effective_user
 
 
-async def _name_the_commands(app: Application[Any, Any, Any, Any, Any, Any]) -> None:
-    """What Telegram lists when someone types a slash."""
-    for language, code in ((ENGLISH, None), (CHINESE, "zh")):
-        commands = [BotCommand(name, SAYS[language][name]) for name in COMMANDS]
-        await app.bot.set_my_commands(commands, language_code=code)
+async def _name(id: int, context: Context) -> str:
+    """What a person or a group is called now. The bot asks Telegram each time, and keeps no names. It's empty if
+    Telegram doesn't say, since it tells a bot only of those who have written to it."""
+    try:
+        return (await context.bot.get_chat(id)).effective_name or ""
+    except TelegramError:
+        return ""
+
+
+async def _about_member(what: str, id: int, context: Context, language: str) -> str:
+    return texts.on_the_whitelist(what, id, await _name(id, context), context.bot.username, language)
 
 
 async def _log(update: object, context: Context) -> None:

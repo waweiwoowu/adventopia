@@ -1,6 +1,6 @@
 """Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 500 half
 days, some with a hike, each of the 155 stations by choice and by name, with the nearest hike and half day, buttons that
-are gone, strangers, restarts, and no data sources.
+are gone, the whitelist, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
@@ -41,13 +41,16 @@ BLIND = 50  # of the hikes, those while the bot can't read New Taipei's forecast
 TRIPS, SILENT_TRIPS, FREE = 500, 10, 1000  # half days, those while Google is down, and the questions it may get
 KEY = "a-key-for-the-proof"
 
-ANNA, BEN, CARO = 1001, 1002, 1003  # on the list, each in a private chat with the bot
+ANNA, BEN, CARO = 1001, 1002, 1003  # the owner and two friends, each in a private chat with the bot
 GROUP, OTHER_GROUP = -1001234567890, -2002  # and two groups, everyone in them
-ALLOWED = (ANNA, BEN, CARO, GROUP, OTHER_GROUP)
+ALLOWED = (ANNA, BEN, CARO, GROUP, OTHER_GROUP)  # once Anna has let them in
+DORA = 1004  # is in the first group, and not on the whitelist
 NO_PICTURES = OTHER_GROUP  # it forbids them
 SLOW = 6  # seconds until the answer to the first picture: the bot's library waits 5 for any other
 STRANGER, STRANGE_GROUP = 6666, -7777
-TELEGRAMS = {ANNA: "zh-hant", BEN: "en", CARO: None, STRANGER: "zh-hant"}  # the language of each one's Telegram
+TELEGRAMS = {ANNA: "zh-hant", BEN: "en", CARO: None, DORA: None, STRANGER: "zh-hant"}  # each one's language there
+NAMES = {ANNA: "Anna", BEN: "Ben & <Co>", CARO: "小卡", DORA: "Dora", STRANGER: "Someone"}
+NAMES |= {GROUP: "爬山團", OTHER_GROUP: "吃飯團", STRANGE_GROUP: "Others"}
 THE_BOT = {"id": 1, "is_bot": True, "first_name": "Proof", "username": "proof_bot"}
 
 
@@ -80,7 +83,7 @@ def outside() -> int:
         )
         settings = {
             "TELEGRAM_BOT_TOKEN": TOKEN,
-            "TELEGRAM_ALLOWED_CHAT_IDS": ", ".join(map(str, ALLOWED)),
+            "OWNER_TELEGRAM_ID": f"{ANNA}",
             "TELEGRAM_API_URL": "http://telegram:8081",
             "WEATHER_URL": "http://telegram:8081",
             "NOTICES_URL": "http://telegram:8081/notices",
@@ -122,12 +125,13 @@ def health(container: str) -> str:
 
 
 def look_at_the_log(log: str, health: str) -> int:
-    named = [int(chat) for chat in re.findall(r"No answer to chat (-?\d+)", log)]
+    named = [int(chat) for chat in re.findall(r"Chat (-?\d+) \(\w+\) isn't on the whitelist", log)]
     runs = log.count("Application started")
     fine = {
         "it's healthy": health == "healthy",
         "no token or key in it": TOKEN not in log and KEY not in log,
-        "each stranger named once a run": Counter(named) == {STRANGER: 1, STRANGE_GROUP: 1},
+        "whoever isn't on the whitelist named once a run": sorted(named)
+        == sorted((BEN, CARO, GROUP, OTHER_GROUP, STRANGER, STRANGE_GROUP)),
         "no errors": "ERROR" not in log and "Traceback" not in log,
         "four restarts": runs == 5,
     }
@@ -162,7 +166,8 @@ class Telegram:
         self.uploads: Counter[bytes] = Counter()  # how often it got each
         self.lost = 0  # the chat of the one that never got through
         self.answered: dict[str, str] = {}  # taps, and what the bot said to each
-        self.commands: dict[str, list[str]] = {}
+        self.commands: dict[tuple[int, str], list[str]] = {}  # by the chat they are for, or 0 for all, and the language
+        self.known: set[int] = set()  # the chats where somebody has written or tapped: a bot can't find any other
 
     def answer(self, method: str, given: dict[str, str], picture: bytes) -> Any:
         with self.changed:
@@ -179,16 +184,33 @@ class Telegram:
                 if given.get("drop_pending_updates") == "true":
                     self.updates.clear()
                 return True
+            scope = json.loads(given.get("scope", "{}"))
+            chat = int(given.get("chat_id", scope.get("chat_id", 0)))
+            if chat and chat not in self.known:
+                raise Refused("chat not found")
             if method == "setMyCommands":
                 names = [command["command"] for command in json.loads(given["commands"])]
-                self.commands[given.get("language_code", "")] = names
+                self.commands[chat, given.get("language_code", "")] = names
                 return True
+            if method == "getChat":
+                gifts = (
+                    "unlimited_gifts",
+                    "limited_gifts",
+                    "unique_gifts",
+                    "premium_subscription",
+                    "gifts_from_channels",
+                )
+                more = {
+                    "accent_color_id": 0,
+                    "max_reaction_count": 11,
+                    "accepted_gift_types": dict.fromkeys(gifts, True),
+                }
+                return {**chat_of(chat), **more}
             if method == "answerCallbackQuery":
                 assert len(given.get("text", "")) <= 200
                 self.answered[given["callback_query_id"]] = given.get("text", "")
                 return True
             if method == "sendPhoto":
-                chat = int(given["chat_id"])
                 if chat == NO_PICTURES:
                     raise Refused("not enough rights to send photos to the chat")
                 if not picture:
@@ -212,7 +234,7 @@ class Telegram:
                 number = int(given["message_id"])
                 if self.sent[number].get("gone"):
                     raise Refused("message to delete not found")
-                self.sent[number] = {"chat": int(given["chat_id"]), "text": "", "html": "", "buttons": {}, "rows": []}
+                self.sent[number] = {"chat": chat, "text": "", "html": "", "buttons": {}, "rows": []}
                 self.sent[number]["gone"] = True
                 self.changed.notify_all()
                 return True
@@ -234,7 +256,6 @@ class Telegram:
                     )
                 self.sent[number] = message
                 self.changed.notify_all()
-                chat = int(given["chat_id"])
                 shown = {"photo": [size]} if method == "sendPhoto" else {"text": "x"}
                 return {"message_id": number, "date": 1_798_000_000, "chat": chat_of(chat), **shown}
         raise AssertionError(f"the bot called {method}, which this stand-in doesn't know")
@@ -250,7 +271,7 @@ class Telegram:
             says = {"caption" if "picture" in before and not before["apart"] else "text": before["text"]}
             by = {"message_id": to or 10**5, "date": 1_798_000_000, "from": THE_BOT if to else who(BEN)}
             said["reply_to_message"] = {**by, **says, "chat": chat_of(chat)}
-        self._happens({"message": {**said, "chat": chat_of(chat), "from": who(person)}})
+        self._happens(chat, {"message": {**said, "chat": chat_of(chat), "from": who(person)}})
 
     def tap(self, chat: int, person: int, message: int, data: str) -> str:
         tap = uuid.uuid4().hex
@@ -259,11 +280,12 @@ class Telegram:
             given["reply_markup"] = {"inline_keyboard": rows}
         on = {"message_id": message, "chat": chat_of(chat), **given}
         tapped = {"id": tap, "from": who(person), "chat_instance": "1", "data": data, "message": on}
-        self._happens({"callback_query": tapped})
+        self._happens(chat, {"callback_query": tapped})
         return tap
 
-    def _happens(self, update: dict[str, Any]) -> None:
+    def _happens(self, chat: int, update: dict[str, Any]) -> None:
         with self.changed:
+            self.known.add(chat)
             self.number += 1
             self.updates.append({"update_id": self.number, **update})
             self.changed.notify_all()
@@ -280,13 +302,13 @@ class Lost(Exception):
 
 class Refused(Exception):
     """What Telegram also says when nothing is wrong: to an edit that changes nothing, a picture in a group that
-    forbids them, or one that it no longer has."""
+    forbids them, or one that it no longer has, and to anything about somebody who has never pressed START."""
 
 
 def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[str, Any]:
     """A message as people see it, if Telegram would accept it."""
     text = given[where]
-    bare = re.sub(r'</?(?:b|i|a)(?: href="[^"]*")?>', "", text)
+    bare = re.sub(r'</?(?:b|i|a|code)(?: href="[^"]*")?>', "", text)
     assert given["parse_mode"] == "HTML" and "<" not in bare and ">" not in bare, f"not Telegram's HTML: {text}"
     assert 0 < len(html.unescape(bare)) <= most, f"{len(html.unescape(bare))} characters: {text}"
     return {
@@ -298,11 +320,11 @@ def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[s
     }
 
 
-def rows_of(given: dict[str, str]) -> list[list[dict[str, str]]]:
+def rows_of(given: dict[str, str]) -> list[list[dict[str, Any]]]:
     return json.loads(given["reply_markup"])["inline_keyboard"] if "reply_markup" in given else []
 
 
-def buttons_of(given: dict[str, str]) -> dict[str, dict[str, str]]:
+def buttons_of(given: dict[str, str]) -> dict[str, dict[str, Any]]:
     """By what they say, but for those that only fill the calendar."""
     rows = rows_of(given)
     assert all(button["text"].strip() for row in rows for button in row), rows
@@ -310,19 +332,21 @@ def buttons_of(given: dict[str, str]) -> dict[str, dict[str, str]]:
     rows = [[button for button in row if button.get("callback_data") != "x"] for row in rows]
     buttons = {button["text"]: button for row in rows for button in row}
     for button in buttons.values():
-        assert ("url" in button) != ("callback_data" in button), button
+        assert sum(does in button for does in ("url", "callback_data", "copy_text")) == 1, button
         assert len(button.get("callback_data", "").encode()) <= 64, button
     assert len(buttons) == sum(map(len, rows)), f"two buttons say the same: {rows}"
     return buttons
 
 
 def chat_of(chat: int) -> dict[str, Any]:
-    return {"id": chat, "type": "private" if chat > 0 else "supergroup" if chat < -(10**12) else "group", "title": "x"}
+    if chat > 0:
+        return {"id": chat, "type": "private", "first_name": NAMES[chat]}
+    return {"id": chat, "type": "supergroup" if chat < -(10**12) else "group", "title": NAMES[chat]}
 
 
 def who(person: int) -> dict[str, Any]:
     language = {"language_code": TELEGRAMS[person]} if TELEGRAMS[person] else {}
-    return {"id": person, "is_bot": False, "first_name": "Someone", **language}
+    return {"id": person, "is_bot": False, "first_name": NAMES[person], **language}
 
 
 # ---- Inside: the stand-in for the weather office, the notices and the list of closed trails ----
@@ -780,6 +804,23 @@ SAYS_OF_A_CHOICE: dict[str, dict[str, Any]] = {  # of half days (t) and hikes (h
         "not then": "nothing there suits that time",
     },
 }
+CODE = "https://github.com/waweiwoowu/adventopia"
+SAYS_OF_THE_WHITELIST = {
+    "zh": {
+        "id": "你的 Telegram ID 是 {}。",
+        "copy": "📋 複製我的 ID",
+        "welcome": "✅ 開通了，可以用了！\n\n🎲 大台北",
+        "nobody": "除了你，還沒有別人能用。",
+        "in": "✅ {} 可以用了，我也告訴對方了。",
+        "unseen": "✅ {} 在白名單上了，但我還不能傳訊息給對方。請對方打開 t.me/proof_bot 按 START。",
+        "already": "{} 本來就能用。",
+        "off": "❌ {} 不在白名單上了。",
+        "not on it": "{} 不在白名單上。",
+        "no id": "這不是 Telegram ID。",
+        "google": "下面打 ✅ 的人，能用你的 Google 金鑰查營業時間。點名字就能開關。",
+    },
+    "en": {"id": "Your Telegram id is {}.", "copy": "📋 Copy my id", "welcome": "✅ You're in!\n\n🎲 Greater Taipei"},
+}
 # What only old messages still have: 🚫 不適合我們, and the buttons that came after it.
 OLD_BUTTONS = ["n:R28:7:0", "x:s:R28:7:0", "u:s:R28:7:0", "x:p:R28:7:0:379000000A_000002", "x:h:hushan", "u:h:hushan:t"]
 OLD_BUTTONS += [f"t{sign}:R28:379000000A_000002+Q1" for sign in "nb"] + ["tx:R28:379000000A_000002:R28", "tu:R28:Q1:Q1"]
@@ -851,7 +892,9 @@ class Proof:
         }
         self.recent["/trip"] = self.recent["/draw"]  # a half day counts as a draw of its station
         self.last: dict[tuple[str, int], int] = {}  # each chat's last station and last hike
-        self.language = {ANNA: "zh", BEN: "en", CARO: "zh"}
+        self.language = {ANNA: "zh", BEN: "en", CARO: "zh", DORA: "zh", STRANGER: "zh"}
+        self.whitelist: dict[int, bool] = {}  # whom Anna let in, in that order, and whether they may ask Google
+        self.unasked = False  # while a half day is for somebody who may not
         self.seen_stations: Counter[str] = Counter()
         self.seen_places: Counter[str] = Counter()
         self.seen_hikes: Counter[str] = Counter()
@@ -1163,7 +1206,8 @@ class Proof:
             assert when == f"📅 {in_words(day, language)}", (when, day)
             later = datetime(day.year, day.month, day.day, 9 if climbs else 13, tzinfo=TAIPEI)
             starts = [(False, later)] * 2 if day > self.today() else starts
-        silent = self.google.down or self.used_up() or (day is not None and day > self.today() + timedelta(days=6))
+        silent = self.google.down or self.unasked or self.used_up()
+        silent = silent or (day is not None and day > self.today() + timedelta(days=6))
         start = next(start for late, start in starts if day is not None or says["days"][late] in when)
         assert (f"{start.month}/{start.day}（" if language == "zh" else f" {start.day} {start:%B}") in when, when
         if climbs and not chosen:
@@ -1182,6 +1226,7 @@ class Proof:
 
         googled = says["googled"] in lines[-1]
         assert googled or SAYS[language][3] in lines[-1], lines[-1]
+        assert not (googled and self.unasked), "who may not ask Google was told what it says"
         at_first = next(i for i, line in enumerate(lines) if line.startswith("📅")) + 2
         ideas = lines[at_first : lines.index("", at_first)]
         meals = [line for line in ideas if line.startswith("🍜")]
@@ -1982,7 +2027,8 @@ class Proof:
         again, and that they are at a station today. They didn't go on a second hike, and a third is for another day
         now. From then on, the bot tells of the first two whenever they come up."""
         today, yesterday = self.today(), self.today() - timedelta(days=1)
-        dry = sorted(self.hikes.keys() - self.shut - self.named - self.flooded - self.on_the_hill)
+        closed = self.out()["closed"] | self.out()["noticed"]
+        dry = sorted(self.hikes.keys() - closed - self.flooded - self.on_the_hill)
         for turn, chat in enumerate(ALLOWED):
             person = self.somebody(chat, turn * len(ALLOWED))
             language, says = self.language[person], SAYS_OF_PLANS[self.language[person]]
@@ -2284,25 +2330,157 @@ class Proof:
         self.others += 1
         return self.telegram.sent[before + 1]
 
+    def lets_friends_in(self) -> None:
+        """Anna does, who owns the bot. Before that, Ben gets nothing but the id that Anna needs for it. Caro has never
+        pressed START, so the bot can't tell them. A group comes in once Anna uses the bot there, and with no other."""
+        says, there = SAYS_OF_THE_WHITELIST["zh"], "@proof_bot"
+        self.is_told_their_id(BEN)
+        self.gets_nothing(*((BEN, BEN, text) for text in ("/draw", "頂溪", "/whitelist", f"/whitelist {BEN}")))
+        self.lists_them()
+        self.lets_in(BEN)
+        number = self.lists_them()
+        self.takes_off(BEN, "remove")
+        self.turns_into(number, ANNA, f"a:{BEN}:1")  # which is still there, on the older list
+        self.check_the_whitelist(number)
+        self.lets_in(BEN)
+        self.whitelist[CARO] = False
+        for asked, answer in (
+            (BEN, says["already"].format(f"{NAMES[BEN]} · {BEN}")),
+            (CARO, says["unseen"].format(CARO)),
+            (ANNA, says["already"].format(f"{NAMES[ANNA]} · {ANNA}")),
+            ("remove 1009", says["not on it"].format(1009)),
+        ):
+            told = self.ask(ANNA, ANNA, f"/whitelist {asked}")
+            assert (told["chat"], told["text"], told["rows"]) == (ANNA, answer, []), told
+        for wrong in ("@caro", f"{GROUP}", "0", "1003 1004", "remove", "add 1004", "1" * 20):
+            assert self.ask(ANNA, ANNA, f"/whitelist {wrong}")["text"].startswith(says["no id"]), wrong
+
+        self.gets_nothing((BEN, BEN, "/whitelist"), (BEN, BEN, f"/whitelist {STRANGER}"))  # Ben is in, but no owner
+        self.gets_nothing((GROUP, BEN, f"/mrt{there}"), (OTHER_GROUP, BEN, f"/mrt{there}"), (GROUP, ANNA, "頂溪"))
+        for group in (GROUP, OTHER_GROUP):
+            for person in (ANNA, DORA):  # whoever is there may use it from then on
+                assert self.ask(group, person, f"/mrt{there}")["chat"] == group
+            self.whitelist[group] = False
+        self.gets_nothing((GROUP, ANNA, f"/whitelist{there}"))  # there, others would see the names
+        number = self.lists_them()
+        for friend in (BEN, CARO):
+            self.lets_google(number, friend, True)
+
+    def is_told_their_id(self, person: int) -> None:
+        """Somebody who isn't on the whitelist presses START. They can copy their id, or run a bot of their own."""
+        told, says = self.ask(person, person, "/start"), SAYS_OF_THE_WHITELIST[self.language[person]]
+        assert told["chat"] == person and says["id"].format(person) in told["text"], told["text"]
+        assert f"<code>{person}</code>" in told["html"] and f'<a href="{CODE}">' in told["html"], told["html"]
+        assert told["rows"] == [[{"text": says["copy"], "copy_text": {"text": f"{person}"}}]], told["rows"]
+
+    def lets_in(self, friend: int) -> None:
+        """Anna does, and they have pressed START: first they are told, with what the bot can do, and then Anna is."""
+        before = len(self.telegram.sent)
+        self.telegram.write(ANNA, ANNA, f"/whitelist {friend}")
+        self.telegram.wait("the two answers", lambda: len(self.telegram.sent) >= before + 2)
+        self.others += 2
+        self.whitelist[friend] = False
+        welcome, answer = (self.telegram.sent[before + number] for number in (1, 2))
+        assert (welcome["chat"], answer["chat"]) == (friend, ANNA), (welcome, answer)
+        assert welcome["text"].startswith(SAYS_OF_THE_WHITELIST[self.language[friend]]["welcome"]), welcome["text"]
+        assert [one["callback_data"] for one in welcome["buttons"].values()] == ["d", "h", "t", "m", "q"], welcome
+        assert answer["text"] == SAYS_OF_THE_WHITELIST["zh"]["in"].format(f"{NAMES[friend]} · {friend}"), answer["text"]
+
+    def takes_off(self, friend: int, word: str) -> None:
+        said = self.ask(ANNA, ANNA, f"/whitelist {word} {friend}")["text"]
+        assert said == SAYS_OF_THE_WHITELIST["zh"]["off"].format(f"{NAMES[friend]} · {friend}"), said
+        del self.whitelist[friend]
+
+    def gets_nothing(self, *writes: tuple[int, int, str]) -> None:
+        """Nobody gets an answer to these. The bot takes one thing after the other, so once Anna has the answer to a
+        last question, it has seen them."""
+        before = len(self.telegram.sent)
+        for write in writes:
+            self.telegram.write(*write)
+        assert self.ask(ANNA, ANNA, "/mrt")["chat"] == ANNA and len(self.telegram.sent) == before + 1, writes
+
+    def lists_them(self) -> int:
+        """Anna asks for the whitelist. Gives the number of the message."""
+        self.ask(ANNA, ANNA, "/whitelist")
+        number = len(self.telegram.sent)
+        self.check_the_whitelist(number)
+        return number
+
+    def check_the_whitelist(self, number: int) -> None:
+        """That it has whom Anna let in, and nobody else, and for each person a switch for Google. The bot learns a name
+        only from Telegram, which has none of whoever never wrote to it."""
+        message, says = self.telegram.sent[number], SAYS_OF_THE_WHITELIST["zh"]
+        names = {one: NAMES[one] if one in self.telegram.known else "" for one in self.whitelist}
+        lines = [("👥 " if one < 0 else "") + (f"{name} · {one}" if name else f"{one}") for one, name in names.items()]
+        title, listed, _, *google = message["text"].split("\n\n")
+        assert (message["chat"], title, listed.splitlines()) == (ANNA, "🔑 白名單", lines or [says["nobody"]]), message
+        friends = {one: may for one, may in self.whitelist.items() if one > 0}
+        assert google == ([says["google"]] if friends else []), google
+        assert [button for row in message["rows"] for button in row] == [
+            {"text": f"{'✅' if may else '⬜'} {names[one] or one}", "callback_data": f"a:{one}:{int(not may)}"}
+            for one, may in friends.items()
+        ], message["rows"]
+
+    def lets_google(self, number: int, friend: int, may: bool) -> None:
+        """Anna taps their name on the whitelist, which changes in place."""
+        self.turns_into(number, ANNA, f"a:{friend}:{int(may)}")
+        self.whitelist[friend] = may
+        self.check_the_whitelist(number)
+
+    def spends_nothing(self) -> None:
+        """While Anna doesn't let Caro ask Google, none of Caro's half days costs a question, however it comes; nor does
+        one of Dora's, who is only in the group. Caro can't turn it on. Then Anna takes Caro off the whitelist, and
+        lets them in again: they still have their plans."""
+        number, asked = self.lists_them(), self.google.asked
+        self.lets_google(number, CARO, False)
+        made_up = self.telegram.tap(CARO, CARO, self.last["/trip", CARO], f"a:{CARO}:1")
+        self.unasked = True
+        for chat, person in ((GROUP, DORA), (CARO, CARO)):
+            self.ask(chat, person, "/trip@proof_bot" if chat < 0 else "/trip")
+            half_day = len(self.telegram.sent)
+            name = self.check_trip(half_day, self.language[person])
+            assert name, "nobody knows that anything is closed"
+            self.remember("t", half_day, name)
+        assert self.telegram.answered[made_up] == "", self.telegram.answered[made_up]
+        self.plan_half_a_day(half_day, CARO, self.today() + timedelta(days=4))
+        chosen, card = next(one for one in self.cards.items() if self.telegram.sent[one[1]]["chat"] == CARO)
+        self.near("t", card, CARO, chosen)
+        soon = [self.today() + timedelta(days=ahead) for ahead in range(1, 7)]  # Google knows the hours of these
+        its = next(n for n, (idea, day) in self.plans_of(CARO).items() if idea[0] in "sj" and day in soon)
+        self.open(self.asks_for_the_plans(CARO, CARO), CARO, its)
+        self.unasked = False
+        assert self.google.asked == asked, f"{self.google.asked - asked} questions for whoever may not ask any"
+
+        self.takes_off(CARO, "RM")
+        self.gets_nothing((CARO, CARO, "/plans"), (CARO, CARO, "/trip"), (CARO, CARO, "頂溪"))
+        self.lets_in(CARO)
+        self.asks_for_the_plans(CARO, CARO)
+        self.lets_google(self.lists_them(), CARO, True)
+        self.ask(CARO, CARO, "/trip")
+        if name := self.check_trip(len(self.telegram.sent), self.language[CARO]):
+            self.remember("t", len(self.telegram.sent), name)
+
     def strangers(self) -> int:
-        """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
-        so once the draws are there, it has seen the rest."""
+        """Everything a stranger can do, then a draw in each chat on the whitelist: the bot takes one thing after the
+        other, so once the draws are there, it has seen the rest. Only START gets an answer, which is their id."""
+        self.is_told_their_id(STRANGER)
         sent = len(self.telegram.sent)
-        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/plans", "/lang", "頂溪", "hello")
-        writes = [(STRANGER, STRANGER, text) for text in texts]
-        # Not even a friend gets one, in a group that isn't on the list.
-        writes += [(STRANGE_GROUP, ANNA, text) for text in ("/draw", "/mrt 頂溪", "/plans", "頂溪")]
+        texts = ("/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/plans", "/lang", "/whitelist", "頂溪", "hello")
+        writes = [(STRANGER, STRANGER, text) for text in (*texts, f"/whitelist {STRANGER}")]
+        # Not even a friend gets one, in a group where Anna hasn't used the bot.
+        writes += [(STRANGE_GROUP, BEN, text) for text in ("/start", "/draw", "/mrt 頂溪", "/plans", "頂溪")]
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
         buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", "q", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
         its, (idea, day) = next(iter(self.plans_of(ANNA).items()))
-        buttons += [f"v~{its}", *(f"{does}:{idea}@{day:%Y%m%d}~{its}" for does in "kebzrg")]
+        buttons += [f"v~{its}", *(f"{does}:{idea}@{day:%Y%m%d}~{its}" for does in "kebzrg"), f"a:{STRANGER}:1"]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
-        assert all(message["chat"] in ALLOWED for message in self.telegram.sent.values())
+        got = Counter(message["chat"] for message in self.telegram.sent.values())
+        assert got.keys() == {*ALLOWED, STRANGER} and got[STRANGER] == 1, got
         assert not taps & self.telegram.answered.keys(), "a stranger's tap was answered"
         return len(writes) + len(taps)
 
@@ -2321,7 +2499,9 @@ class Proof:
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
         commands = ["draw", "hike", "trip", "mrt", "plans", "lang", "start"]
-        assert telegram.commands == {"": commands, "zh": commands}, telegram.commands
+        everyones = {(0, language): commands for language in ("", "zh")}
+        assert telegram.commands == everyones, telegram.commands
+        self.lets_friends_in()
 
         started = time.monotonic()
         self.draws(DRAWS // 2)
@@ -2342,6 +2522,7 @@ class Proof:
         assert self.google.asked - asked_before <= 2 * SILENT_TRIPS, "it asked a silent Google again"
         self.google.down = False
         by_google, googles_share = dict(self.trips), self.google.asked
+        self.spends_nothing()
         self.plans((None, 1, 2, 5, 9, 60))
         self.plan_what_is_near()
         self.look_at_the_plans()
@@ -2368,6 +2549,9 @@ class Proof:
         self.language[BEN] = "zh"
 
         self.restart(STORM)
+        annas = {(ANNA, language): [*commands, "whitelist"] for language in ("", "zh")}
+        assert telegram.commands == {**everyones, **annas}, telegram.commands  # Anna has pressed START by now
+        self.lists_them()
         forgotten = telegram.files.pop(next(iter(telegram.files)))
         started = time.monotonic()
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
@@ -2570,10 +2754,20 @@ class Proof:
         report(
             "Google",
             f"{by_google['by Google']} half days took {googles_share} questions; at {FREE} it got no more, also after "
-            f"the restart; then, and while it was down, {self.trips['unchecked']} said that nobody checked the hours",
+            f"the restart; then, while it was down, and for whoever may not ask it, {self.trips['unchecked']} said "
+            "that nobody checked the hours",
         )
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
-        report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
+        report(
+            "The whitelist",
+            "the owner lets friends in by their ids, and groups by using the bot there, and takes them off; a restart "
+            "changes nothing; Google got no question for whoever may not ask it, which is up to the owner alone",
+        )
+        report(
+            "Strangers",
+            f"{others} messages and taps from two chats that aren't on the whitelist: no answer to any, but START says "
+            "the id that the owner needs",
+        )
         report(
             "Four restarts",
             "it kept the last stations, hikes, plans, where each chat has been, and languages; old buttons still work",
