@@ -25,6 +25,14 @@ def test_and_its_own_last_hikes(tmp_path: Path) -> None:
     assert (store.recent_hikes(7), store.recent_hikes(8), store.recent(-100)) == (["maokong"], [], [])
 
 
+def test_what_comes_again_for_another_day_counts_once(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    for hike in ("hushan", "maokong", "hushan", "hushan"):
+        store.drew_hike(7, hike)
+    store.drew_hike(8, "maokong")
+    assert (store.recent_hikes(7), store.recent_hikes(8)) == (["hushan", "maokong"], ["maokong"])
+
+
 def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp_path: Path) -> None:
     db = sqlite3.connect(tmp_path / "db")
     db.executescript(  # one from before the hikes, and one from when a chat could say what isn't for it

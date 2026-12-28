@@ -294,3 +294,88 @@ def test_a_long_closure_ends() -> None:
     outing = draw.hike([hill], [], MONDAY, news())
     assert outing is not None and outing.skipped == (CLOSED,)
     assert draw.hike([replace(hill, closed=MONDAY.date() + timedelta(days=2))], [], MONDAY, news()) is None
+
+
+# ---- On a day that somebody chose ----
+
+
+def on(ahead: int, *ids: str, news: News, recent: Collection[str] = (), now: datetime = MONDAY) -> Outing | None:
+    """So many days from Monday."""
+    hikes = [HIKES[id] for id in ids or HIKES]
+    return draw.hike(hikes, list(recent), now, news, chosen=MONDAY.date() + timedelta(days=ahead))
+
+
+@pytest.mark.parametrize("ahead", (0, 1, 2, 3, 4, 60))
+def test_a_hike_is_on_the_chosen_day_and_no_other(ahead: int) -> None:
+    for _ in range(20):
+        found = on(ahead, news=news())
+        assert found is not None and found.chosen and found.skipped == () and not found.wet
+        assert found.window.day == MONDAY.date() + timedelta(days=ahead)
+        assert found.window.known == (ahead <= 3) == bool(found.window.rain)
+        assert found.window.last + found.hike.time <= found.window.sunset - timedelta(minutes=30)
+
+
+def test_the_chosen_day_has_the_same_rules_for_the_weather() -> None:
+    stormy, rainy = news(storm=[30]), news(rain=range(24, 48, 3))  # on Tuesday, the storm at six
+    assert on(1, "hushan", news=stormy) is None
+    assert on(2, "hushan", news=stormy) is not None
+    wet = on(1, "hushan", news=rainy)
+    assert wet is not None and wet.wet and wet.chosen
+    assert on(1, "jinmianshan", news=rainy) is None  # rocks
+    assert on(0, "hushan", news=news(), now=MONDAY.replace(hour=16)) is None  # too late
+
+
+def test_a_day_that_the_forecast_reaches_only_in_part() -> None:
+    """The real one ends at noon or at six on the fourth day."""
+
+    def until(hour: int, storm: Collection[int] = ()) -> News:
+        cut = {
+            district: [slot for slot in slots if slot.end <= MONDAY.replace(hour=0) + timedelta(hours=hour)]
+            for district, slots in forecast(storm=storm).items()
+        }
+        return replace(news(), forecast=cut)
+
+    found = on(3, "hushan", news=until(72 + 12))
+    assert found is not None and not found.window.known and len(found.window.rain) == 2
+    assert on(3, "hushan", news=until(72 + 12, storm=[72 + 6])) is None  # what it says still counts
+    assert draw.why_not(HIKES["hushan"], MONDAY, until(84, [78]), MONDAY.date() + timedelta(days=3)) == STORM
+    assert on(2, "hushan", news=until(48 + 12)) is None  # but a day that it should reach must be known
+
+
+def test_without_a_forecast_only_a_far_day_will_do() -> None:
+    for blind in (replace(news(), forecast=None), replace(news(), alerts=None)):
+        for ahead in range(5):
+            assert (on(ahead, news=blind) is not None) == (ahead >= draw.DAYS)
+            day = MONDAY.date() + timedelta(days=ahead)
+            assert draw.unread(blind, MONDAY, day) == (ahead < draw.DAYS)
+        assert draw.unread(blind, MONDAY)
+    assert not draw.unread(news(), MONDAY)
+
+
+def test_what_is_against_a_hike_on_the_chosen_day() -> None:
+    def why(id: str, ahead: int, known: News, hour: int = 9, dry: bool = False) -> str:
+        day = MONDAY.date() + timedelta(days=ahead)
+        return draw.why_not(HIKES[id], MONDAY.replace(hour=hour), known, day, dry)
+
+    assert why("hushan", 0, news(), hour=16) == DARK
+    assert why("hushan", 1, news(storm=range(24, 48, 3))) == STORM
+    assert why("jinmianshan", 1, news(rain=range(24, 48, 3))) == RAIN
+    assert why("hushan", 1, news(rain=range(24, 48, 3)), dry=True) == RAIN  # no half day for that
+    assert (
+        why("hushan", 1, news(storm=[33]), dry=True) == STORM
+    )  # it would do before nine, but the half day begins then
+    wind = Alert("陸上強風特報", MONDAY, MONDAY + timedelta(days=2), TAIPEI_CITY)
+    assert why("jinmianshan", 1, news((), (), wind)) == WARNING
+    assert why("hushan", 1, replace(news(), forecast=None)) == draw.UNREAD
+    assert why("hushan", 30, news(notices=(notice("虎山步道封閉", 1),))) == draw.NOTICED
+    shut = news(closures=(closure("大香山步道封閉", until=10),))
+    assert why("daxiangshan", 10, shut) == CLOSED
+    assert on(10, "daxiangshan", news=shut) is None and on(11, "daxiangshan", news=shut) is not None
+
+
+def test_the_nearest_hike_on_the_chosen_day() -> None:
+    hikes, day = [HIKES[id] for id in ("jinmianshan", "hushan")], MONDAY.date() + timedelta(days=1)
+    rainy = news(rain=range(24, 48, 3))
+    found = draw.first_hike(hikes, MONDAY, rainy, day)
+    assert found is not None and (found.hike.id, found.window.day) == ("hushan", day)
+    assert draw.why_not(hikes[0], MONDAY, rainy, day) == RAIN

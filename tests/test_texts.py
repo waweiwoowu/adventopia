@@ -1,7 +1,7 @@
 import logging
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
@@ -35,6 +35,29 @@ def test_a_draw_in_english_has_the_chinese_names_too() -> None:
     lines = texts.station(JIANTAN, list(JIANTAN.walks), "en").splitlines()
     assert lines[:2] == ["🚇 <b>Jiantan 劍潭</b>", "🔴 Tamsui-Xinyi Line R15"]
     assert lines[3].endswith(">Shilin Night Market 士林夜市</a> · 5 min walk")
+
+
+def test_a_station_for_a_day() -> None:
+    day = texts.the_day(date(2027, 1, 2), date(2026, 12, 28), "zh")
+    lines = texts.station(JIANTAN, list(JIANTAN.walks), "zh", day).splitlines()
+    assert lines[2:5] == ["", "📅 <b>1/2（六）</b>", ""] and "士林夜市" in lines[5]
+
+
+def test_the_question_for_the_day() -> None:
+    today, day = date(2026, 12, 28), date(2026, 12, 29)
+    assert texts.which_day(JIANTAN, "zh") == "📅 <b>劍潭</b>，哪一天去？"
+    assert (texts.which_day(None, "zh"), texts.which_day(None, "en")) == ("📅 哪一天去？", "📅 Which day?")
+    assert texts.not_that_day(HIKES.hikes["hushan"], day, today, draw.NOTICED, "zh") == (
+        "📅 明天 12/29（二）不適合<b>虎山</b>：步道剛有公告。換哪一天？"
+    )
+    assert texts.not_that_day(JIANTAN, day, today, "now", "en") == (
+        "📅 Tomorrow, Tuesday 29 December won't do for <b>Jiantan 劍潭</b>: nothing there suits that time. "
+        "Which other day?"
+    )
+    for why in ("dark", "rain", "storm", "warning", draw.CLOSED, draw.NOTICED, draw.UNREAD, "now"):
+        assert all(texts.not_that_day(JIANTAN, day, today, why, language) for language in ("zh", "en"))
+    assert texts.no_hike_then(day, today, "zh").startswith("📅 明天 12/29（二）沒有合適的山：")
+    assert texts.no_hike_then(date(2027, 1, 2), today, "en").startswith("📅 Saturday 2 January: no hike will do.")
 
 
 def test_a_station_without_a_place() -> None:
@@ -89,6 +112,7 @@ def test_a_place_is_looked_for_in_its_district() -> None:
 
 HIKES = load_hikes()
 RAINY = range(0, 96, 3)
+FINE = News(forecast(), (), (), (), (), ())
 
 
 def outing(id: str, news: News, hour: int = 9) -> Outing:
@@ -230,6 +254,44 @@ def test_a_later_day_links_to_the_forecast_since_it_changes() -> None:
         assert '"https://www.cwa.gov.tw/V8/C/W/County/County.html?CID=65"' in texts.hike(found, "zh")
 
 
+def test_a_hike_on_the_chosen_day_in_words() -> None:
+    def said(ahead: int, news: News, language: str) -> str:
+        day = MONDAY.date() + timedelta(days=ahead)
+        found = draw.hike([HIKES.hikes["zhongyishan"]], [], MONDAY, news, chosen=day)
+        assert found is not None
+        return texts.hike(found, language)
+
+    fine = News(forecast(), (), (), (), (), ())
+    lines = bare(said(61, fine, "zh"))
+    assert lines[3:6] == [
+        "📅 1/2（六）",
+        "🕘 最晚 14:40 起登，天黑前下山（日落 17:15）",
+        "🌧 那天還太遠，我沒有預報，出發前一兩天請再看天氣。",
+    ]
+    assert bare(said(61, fine, "en"))[3:6] == [
+        "📅 Saturday 2 January",
+        "🕘 Start walking by 14:40, to be down before dark (sunset 17:15)",
+        "🌧 That's too far ahead for my forecast: a day or two before, look at the weather again.",
+    ]
+    assert '"https://www.cwa.gov.tw/V8/C/W/County/County.html?CID=63"' in said(61, fine, "zh")
+    near = bare(said(1, fine, "zh"))
+    assert near[3] == "📅 明天 11/3（二）" and near[5].endswith("（預報會變，當天再看一次）")
+    assert "看一次" not in bare(said(0, fine, "zh"))[5]
+    half = {district: [slot for slot in slots if slot.end.hour <= 12] for district, slots in forecast().items()}
+    until_noon = replace(FINE, forecast={district: slots[-4:] for district, slots in half.items()})
+    assert bare(said(3, until_noon, "zh"))[5] == (
+        "🌧 降雨機率 06–09 10% · 09–12 10%（之後還沒有預報，出發前請再看天氣）"
+    )
+    assert bare(said(3, until_noon, "en"))[5] == (
+        "🌧 Chance of rain 06–09 10% · 09–12 10% (no forecast yet for after that: look at the weather again before you "
+        "go)"
+    )
+    rainy = News(forecast(rain=RAINY), (), (), (), (), ())
+    assert "☔ 那天很可能下雨（沒有雷雨" in said(1, rainy, "zh") and "☔ Rain is likely that day" in said(
+        1, rainy, "en"
+    )
+
+
 def test_every_reason_has_its_words() -> None:
     fine = outing("zhongyishan", News(forecast(), (), (), (), (), ()))
     for language in ("zh", "en"):
@@ -366,8 +428,11 @@ def test_each_hike_fits_under_its_map_in_the_evening_too() -> None:
     """Then it also says why it's for tomorrow."""
     for hike in HIKES.hikes.values():
         found = outing_of(replace(hike, closed=None), hour=19)
+        far = draw.hike([replace(hike, closed=None)], [], MONDAY, FINE, chosen=MONDAY.date() + timedelta(days=61))
+        assert far is not None
         for language in ("zh", "en"):
             assert texts.fits_under_a_picture(texts.hike(found, language)), hike.name
+            assert texts.fits_under_a_picture(texts.hike(far, language)), hike.name
 
 
 def test_only_a_long_text_goes_after_the_map() -> None:

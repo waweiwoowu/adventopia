@@ -22,6 +22,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 [ 🧭 半日遊 ]  [ ⛰️ 最近的山 ]
 [ 🔄 換別的景點 ]  [ 🍜 附近吃什麼 ]
 [ 🎲 再抽一站 ]  [ 🚇 選一站 ]
+[ 📅 排日期 ]
 ```
 
 `/hike` gives a hike in Taipei or New Taipei, with a map of the way, when to go and how to get there:
@@ -44,7 +45,7 @@ The name is *adventure* and *utopia*: a little world where any day off can becom
 📋 步道是否開放沒有查，出發前請看大地處的公告（最近幾則沒提到這裡）。
 
 [ 🎲 再抽一座山 ]  [ 🗺 看路線 ]
-[ 🚇 怎麼去 ]
+[ 🚇 怎麼去 ]  [ 📅 排日期 ]
 ```
 
 `/trip` gives half a day out: one or two places at a station and something to eat, without a timetable. It names only
@@ -64,6 +65,19 @@ what won't wait:
 營業時間與餐廳來自 Google Maps，出發前再看一次。
 
 [ 🎲 再抽半日遊 ]  [ 🍜 附近吃什麼 ]
+[ 📅 排日期 ]
+```
+
+📅 排日期 is for another day. It asks whether you go today, or tomorrow if it's too late, and has a calendar for any day
+of nearly half a year. You get the same idea for that day, with its sunset, and what you tap there is for that day too:
+
+```
+⛰️ 忠義山
+從行天宮上山，幾乎都在樹蔭下，山頂看觀音山和淡水河。
+
+📅 1/2（六）
+🕘 最晚 14:40 起登，天黑前下山（日落 17:15）
+🌧 那天還太遠，我沒有預報，出發前一兩天請再看天氣。
 ```
 
 `/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
@@ -86,7 +100,7 @@ there. This is ⛰️ 最近的山 at 頂溪:
 📋 步道是否開放沒有查，出發前請看新北市的步道封閉資訊（上面沒有這裡）。
 
 [ ⛰️ 再遠一點 ]  [ 🗺 看路線 ]
-[ 🚇 怎麼去 ]
+[ 🚇 怎麼去 ]  [ 📅 排日期 ]
 ```
 
 Or type the station: `頂溪` by itself in a private chat, and in a group `/mrt 頂溪`, or `頂溪` as a reply to one of the
@@ -102,6 +116,8 @@ and for a slip such as 丁溪 it offers similar names.
 - **Not in heavy rain, and down before dark:** it draws a hike for today, tomorrow or the day after. It keeps out of
   thunder and heavy rain warnings, out of likely rain if it can, and has you down half an hour before sunset. If it
   can't read the forecast of one of the two cities, it draws none that goes there.
+- **On a day that you choose, the same rules:** if the idea won't do then, the bot says why and shows the calendar
+  again. The forecast reaches about three days ahead. A hike for a later day comes without one, and says so.
 - **Half a day, with places that are open:** each is open for at least an hour of the five from when you can be there,
   by Google Maps. Parks are for daylight, and a night market is the meal. After five in the afternoon it's for tomorrow.
   Without a key for Google it still draws, and says that nobody checked the hours.
@@ -115,7 +131,8 @@ and for a slip such as 丁溪 it offers similar names.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, and each person's language, and nothing else. Google gets only the names and points of the places,
+  stations and hikes, and each person's language, and nothing else. A plan is only its message: the buttons carry the
+  day, and nobody is reminded. Google gets only the names and points of the places,
   and the points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
@@ -160,8 +177,9 @@ This builds the image and starts it on a network with no way out, next to a stan
 the pages of both cities, the park and the scenic area, and Google, which writes and taps as people would. It checks
 1,000 stations, 750 hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from
 the park, New Taipei or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names
-and numbers, the nearest hike and half day from each, buttons that are gone, four restarts, and that strangers get no
-answer, in about 45 seconds. The first run takes longer, since it downloads what the image is made of.
+and numbers, the nearest hike and half day from each, plans for days up to 60 days ahead, buttons that are gone, four
+restarts, and that strangers get no answer, in about a minute. The first run takes longer, since it downloads what the
+image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
