@@ -212,13 +212,14 @@ class Telegram:
                 number = int(given["message_id"])
                 if self.sent[number].get("gone"):
                     raise Refused("message to delete not found")
-                self.sent[number] = {"chat": int(given["chat_id"]), "text": "", "html": "", "buttons": {}, "gone": True}
+                self.sent[number] = {"chat": int(given["chat_id"]), "text": "", "html": "", "buttons": {}, "rows": []}
+                self.sent[number]["gone"] = True
                 self.changed.notify_all()
                 return True
             if method in ("sendMessage", "sendPhoto", "editMessageText", "editMessageReplyMarkup"):
                 number = len(self.sent) + 1 if method.startswith("send") else int(given["message_id"])
                 if method == "editMessageReplyMarkup":
-                    message = {**self.sent[number], "buttons": buttons_of(given)}
+                    message = {**self.sent[number], "buttons": buttons_of(given), "rows": rows_of(given)}
                 elif method == "sendPhoto":
                     message = {**as_telegram_takes_it(given, "caption", 1024), "picture": picture, "apart": False}
                 else:
@@ -253,7 +254,9 @@ class Telegram:
 
     def tap(self, chat: int, person: int, message: int, data: str) -> str:
         tap = uuid.uuid4().hex
-        given = {"date": 0} if message <= self.old else {"date": 1_798_000_000, "text": "x"}
+        given: dict[str, Any] = {"date": 0} if message <= self.old else {"date": 1_798_000_000, "text": "x"}
+        if message > self.old and (rows := self.sent[message]["rows"]):
+            given["reply_markup"] = {"inline_keyboard": rows}
         on = {"message_id": message, "chat": chat_of(chat), **given}
         tapped = {"id": tap, "from": who(person), "chat_instance": "1", "data": data, "message": on}
         self._happens({"callback_query": tapped})
@@ -291,16 +294,20 @@ def as_telegram_takes_it(given: dict[str, str], where: str, most: int) -> dict[s
         "html": text,
         "text": html.unescape(bare),
         "buttons": buttons_of(given),
-        "rows": json.loads(given["reply_markup"])["inline_keyboard"] if "reply_markup" in given else [],
+        "rows": rows_of(given),
     }
 
 
+def rows_of(given: dict[str, str]) -> list[list[dict[str, str]]]:
+    return json.loads(given["reply_markup"])["inline_keyboard"] if "reply_markup" in given else []
+
+
 def buttons_of(given: dict[str, str]) -> dict[str, dict[str, str]]:
-    """By what they say, but for those that only fill the calendar."""
-    rows = json.loads(given["reply_markup"])["inline_keyboard"] if "reply_markup" in given else []
+    """By what they say, but for those that only fill the calendar, and those that cancel a plan: each says the same."""
+    rows = rows_of(given)
     assert all(button["text"].strip() for row in rows for button in row), rows
     assert all(len(row) <= 8 for row in rows) and sum(map(len, rows)) <= 100, f"too many buttons for Telegram: {rows}"
-    rows = [[button for button in row if button.get("callback_data") != "x"] for row in rows]
+    rows = [[button for button in row if button.get("callback_data", "")[:2] not in ("x", "z:")] for row in rows]
     buttons = {button["text"]: button for row in rows for button in row}
     for button in buttons.values():
         assert ("url" in button) != ("callback_data" in button), button
@@ -584,9 +591,9 @@ SAYS = {  # in Chinese, and in English
     "en": ("🎲 Another station", "🔄 Other places", "🍜 Food nearby", "Opening hours aren't checked"),
 }
 SAYS_OF_HIKES = {
-    "zh": (["🎲 再抽一座山", "🗺 看路線", "🚇 怎麼去", "📅 排日期"], "步道是否開放沒有查", ("今天 ", "明天 ")),
+    "zh": (["🎲 再抽一座山", "🗺 看路線", "🚇 怎麼去"], "步道是否開放沒有查", ("今天 ", "明天 ")),
     "en": (
-        ["🎲 Another hike", "🗺 The route", "🚇 Getting there", "📅 Plan a day"],
+        ["🎲 Another hike", "🗺 The route", "🚇 Getting there"],
         "Nobody checked if",
         ("Today, ", "tomorrow, "),
     ),
@@ -604,6 +611,37 @@ SAYS_OF_A_DAY = {
         "which": "hich day?",
         "not then": " won't do for ",
         "far": "too far ahead for my forecast",
+    },
+}
+SHOWN = 30  # plans in the list
+SAYS_OF_PLANS = {
+    "zh": {
+        "keep": "📌 加入計畫",
+        "kept": "📌 已排好 · 看全部",
+        "move": "📅 換日期",
+        "title": "📌 計畫",
+        "none": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
+        "more": "……還有 {} 個，日子更晚。",
+        "hint": "點名字，我就用最新的預報再看一次。",
+        "gone": "❔ 資料裡已經沒有的點子",
+        "cancel": "❌ 取消",
+        "cancelled": "❌ 取消了：{} · {}",
+        "undo": "↩️ 復原",
+        "over": "那天已經過了。",
+    },
+    "en": {
+        "keep": "📌 Add to plans",
+        "kept": "📌 Planned · see all",
+        "move": "📅 Change the day",
+        "title": "📌 Plans",
+        "none": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
+        "more": "… and {} more, for later days.",
+        "hint": "Tap a name, and I look at it again with the newest forecast.",
+        "gone": "❔ An idea that is no longer in my data",
+        "cancel": "❌ Cancel",
+        "cancelled": "❌ Cancelled: {} · {}",
+        "undo": "↩️ Undo",
+        "over": "That day is over.",
     },
 }
 SAYS_OF_THE_PARK = {
@@ -799,6 +837,10 @@ class Proof:
         self.chosen: dict[str, Counter[int]] = {"t": Counter(), "h": Counter()}  # what came near those, by chat
         self.passed: Counter[str] = Counter()  # why a nearer one didn't come
         self.planned: dict[str, Counter[int]] = {what: Counter() for what in "dht"}  # for a day, by chat
+        # What each chat has planned, by the hike or the station: the idea as a button carries it, and its day.
+        self.agreed: dict[int, dict[str, tuple[str, date]]] = {chat: {} for chat in ALLOWED}
+        self.lists: dict[int, int] = {}  # the last message with each chat's plans
+        self.done: Counter[str] = Counter()  # what was done with the plans
         self.no_forecast_yet = 0  # the hikes among those for which there was none
 
     @staticmethod
@@ -867,19 +909,55 @@ class Proof:
             says["own" if self.own[name] else "nearest"]["h"],
         ]
         expected = [*plan, *([others] if len(walks) > 3 else []), food, again, says["choose"]]
-        assert list(buttons) == [*expected, SAYS_OF_A_DAY[language]["plan"]], list(buttons)
+        assert list(buttons) == [*expected, *self.dates(number, language, day)], list(buttons)
         self.check_the_day(number, day)
         assert buttons[food]["url"].startswith("https://www.google.com/maps/search/?api=1&query="), buttons[food]
         return name
 
     def check_the_day(self, number: int, day: date | None) -> None:
-        """That each button that brings another idea does so for the same day."""
+        """That each button that brings another idea does so for the same day, and 📌 adds this one for it."""
         carried = [
             button["callback_data"] for button in self.telegram.sent[number]["buttons"].values() if "url" not in button
         ]
         [plan] = [data for data in carried if data.startswith("p:")]
-        days = {data.partition("@")[2] for data in carried if data != plan}
+        days = {data.partition("@")[2] for data in carried if data not in (plan, "q")}
         assert "@" not in plan and days == {f"{day:%Y%m%d}" if day else ""}, carried
+        keeps = [data for data in carried if data == "q" or data.startswith("k:")]
+        if day is None:
+            assert not keeps, carried
+        else:
+            there = self.is_planned(self.telegram.sent[number]["chat"], idea := self.idea(number), day)
+            assert keeps == ["q" if there else f"k:{idea}@{day:%Y%m%d}"], (carried, idea)
+
+    def dates(self, number: int, language: str, day: date | None) -> list[str]:
+        """What the buttons for the day must say."""
+        if day is None:
+            return [SAYS_OF_A_DAY[language]["plan"]]
+        there = self.is_planned(self.telegram.sent[number]["chat"], self.idea(number), day)
+        return [SAYS_OF_PLANS[language]["kept" if there else "keep"], SAYS_OF_PLANS[language]["move"]]
+
+    def idea(self, number: int) -> str:
+        """What a message is about, as its plan must carry it: the hike itself, not its place among the nearest."""
+        asks: str = next(
+            b["callback_data"]
+            for b in self.telegram.sent[number]["buttons"].values()
+            if "url" not in b and b["callback_data"].startswith("p:")
+        ).removeprefix("p:")
+        kind, *rest = asks.split(":")
+        if kind == "h":
+            return f"i:{self.hikes[self.title(number)]['id']}"
+        return f"s:{self.key(self.title(number))}:{rest[2]}" if kind == "t" else asks
+
+    def is_planned(self, chat: int, idea: str, day: date) -> bool:
+        """For that day. Which of a station's places a message shows makes no difference."""
+        kind, thing, *_ = idea.split(":")
+        planned, then = self.agreed[chat].get(thing, ("", None))
+        return then == day and (planned.startswith(f"o:{thing}:") if kind == "o" else planned == idea)
+
+    def agree(self, chat: int, idea: str, day: date) -> None:
+        """What the bot must now have among the chat's plans. The same hike or station has only one."""
+        self.done["moved"] += self.agreed[chat].get(idea.split(":")[1], (idea, day))[1] != day
+        self.agreed[chat][idea.split(":")[1]] = (idea, day)
 
     def check_hike(
         self, number: int, language: str, half_day: bool = False, chosen: str = "", day: date | None = None
@@ -959,7 +1037,7 @@ class Proof:
             buttons = [SAYS_OF_TRIPS[language]["again"], *buttons[1:]]
         elif chosen:
             buttons = [SAYS_OF_A_CHOICE[language]["further"]["h"], *buttons[1:]]
-        assert list(message["buttons"]) == buttons, list(message["buttons"])
+        assert list(message["buttons"]) == [*buttons, *self.dates(number, language, day)], list(message["buttons"])
         self.check_the_day(number, day)
         route, there = (message["buttons"][button]["url"] for button in buttons[1:3])
         points = [hike["start"]["at"], *(stop[2:] for stop in hike["via"]), hike["end"]["at"]]
@@ -1060,7 +1138,7 @@ class Proof:
         self.trips["by Google" if googled else "unchecked"] += 1
         self.trips["with a night market"] += "night market" in kinds
         again = SAYS_OF_A_CHOICE[language]["further"]["t"] if chosen else says["again"]
-        assert list(message["buttons"]) == [again, SAYS[language][2], SAYS_OF_A_DAY[language]["plan"]], message[
+        assert list(message["buttons"]) == [again, SAYS[language][2], *self.dates(number, language, day)], message[
             "buttons"
         ]
         self.check_the_day(number, day)
@@ -1353,7 +1431,7 @@ class Proof:
     def press(self, number: int, person: int, data: str) -> None:
         """Taps the button of a message that carries that."""
         message = self.telegram.sent[number]
-        carried = [button.get("callback_data", "") for button in message["buttons"].values()]
+        carried = [button.get("callback_data", "") for row in message["rows"] for button in row]
         [found] = [one for one in carried if re.fullmatch(data, one)]
         self.telegram.tap(message["chat"], person, number, found)
 
@@ -1435,12 +1513,40 @@ class Proof:
         before, count = self.telegram.sent[question], len(self.telegram.sent)
         self.press(question, person, re.escape(data))
         self.telegram.wait(f"an answer to {data}", lambda: self.telegram.sent[question] is not before)
-        if self.telegram.sent[question].get("gone"):
-            assert len(self.telegram.sent) == count + 1, f"{data} brought no message, or two"
-            self.others += 1
-            return count + 1, day, True
-        assert len(self.telegram.sent) == count, f"{data} brought a message, and the question is still there"
-        return question, day, data.startswith("w:o:")
+        gone, chat = self.telegram.sent[question].get("gone", False), before["chat"]
+        assert len(self.telegram.sent) == count + gone, f"{data} brought {len(self.telegram.sent) - count} messages"
+        self.others += gone
+        number, does = question + (count + 1 - question) * gone, gone or data.startswith("w:o:")
+        if does and ":" in data.removeprefix("w:"):  # or else chance found it, and nobody has chosen it yet
+            self.agree(chat, self.idea(number), day)
+        return number, day, does
+
+    def keep(self, number: int, person: int) -> None:
+        """Taps 📌 on what chance found for a day. Then its button shows the plans, but it can't change on an old
+        message."""
+        before = self.telegram.sent[number]
+        buttons = [button for row in before["rows"] for button in row]
+        [data] = [one["callback_data"] for one in buttons if one.get("callback_data", "").startswith("k:")]
+        self.puts_in(before["chat"], person, number, data)
+        if number <= self.telegram.old:
+            assert self.telegram.sent[number] is before, "it changed an old message"
+            return
+        self.telegram.wait("the other button", lambda: self.telegram.sent[number] is not before)
+        after = self.telegram.sent[number]
+        other = {"text": SAYS_OF_PLANS[self.language[person]]["kept"], "callback_data": "q"}
+        assert after["text"] == before["text"] and [len(row) for row in after["rows"]] == [*map(len, before["rows"])]
+        assert [button for row in after["rows"] for button in row] == [
+            other if one.get("callback_data") == data else one for one in buttons
+        ]
+
+    def puts_in(self, chat: int, person: int, number: int, data: str) -> None:
+        """Taps such a button, and reads what the bot says to it."""
+        tap = self.telegram.tap(chat, person, number, data)
+        self.telegram.wait(f"an answer to {data}", lambda: tap in self.telegram.answered)
+        assert "/plans" in self.telegram.answered[tap], self.telegram.answered[tap]
+        idea, _, day = data.removeprefix("k:").partition("@")
+        self.agree(chat, idea, datetime.strptime(day, "%Y%m%d").date())
+        self.done["added"] += 1
 
     def remember(self, what: str, number: int, name: str) -> None:
         """What the bot now also remembers as drawn, and counts among the plans."""
@@ -1482,6 +1588,7 @@ class Proof:
         assert self.check(menu, language, day) == "淡水"
         another = self.brings(number, person, f"d{then}")
         self.remember("d", another, self.check(another, language, day))
+        self.keep(another, person)
 
     def plan_a_hike(self, last: int, person: int, wanted: date | None) -> None:
         language, name = self.language[person], self.title(last)
@@ -1493,6 +1600,7 @@ class Proof:
             found = self.check_hike(another, language, day=day)
             assert found != name, f"{name} again"
             self.remember("h", another, found)
+            self.keep(another, person)
 
     def plan_half_a_day(self, last: int, person: int, wanted: date | None) -> None:
         if not (name := self.title(last)):
@@ -1513,6 +1621,186 @@ class Proof:
         another = self.brings(number, person, f"t@{day:%Y%m%d}")
         if found := self.check_trip(another, language, day=day):
             self.remember("t", another, found)
+            if day > self.today() and not self.is_planned(self.telegram.sent[another]["chat"], self.idea(another), day):
+                self.keep(another, person)
+
+    def plan_what_is_near(self) -> None:
+        """In every chat, somebody plans the nearest hike and half day to a station, for a day that Google doesn't know
+        yet. Those come from their place among the nearest, but it's this hike and this half day that is planned."""
+        for turn, chat in enumerate(ALLOWED):
+            person, day = self.somebody(chat, turn * len(ALLOWED)), self.today() + timedelta(days=9)
+            language = self.language[person]
+            chosen, card = next(one for one in self.cards.items() if self.telegram.sent[one[1]]["chat"] == chat)
+            for what in "ht":
+                found, near, _ = self.near(what, card, person, chosen)
+                if not found:
+                    continue  # all was closed
+                number, _, does = self.plan(near, person, day, found)
+                check = self.check_hike if what == "h" else self.check_trip
+                assert does and check(number, language, chosen=chosen, day=day) == found, self.telegram.sent[number]
+                assert self.is_planned(chat, self.idea(number), day)
+                self.remember(what, number, found)
+
+    def look_at_the_plans(self) -> None:
+        """In every chat, somebody asks for the plans, opens one of each kind, and cancels one by a tap too many. The
+        list has what the proof knows of, and stays where it is. Then somebody undoes it."""
+        for turn, chat in enumerate(ALLOWED):
+            person = self.somebody(chat, turn * len(ALLOWED))
+            number = self.asks_for_the_plans(chat, person)
+            first = {idea[0]: (idea, day) for idea, day in reversed(self.plans_of(chat)[:SHOWN])}
+            for idea, day in first.values():
+                self.open(number, person, idea, day)
+            idea, day = random.choice(self.plans_of(chat)[:SHOWN])
+            self.cancel(number, person, idea, day)
+            self.telegram.tap(chat, person, number, f"z:{idea}@{day:%Y%m%d}")
+            self.undo(number, person, idea, day)
+
+    def asks_for_the_plans(self, chat: int, person: int) -> int:
+        """Gives the number of the message that lists them."""
+        self.ask(chat, person, "/plans@proof_bot" if chat < 0 else "/plans")
+        self.lists[chat] = number = len(self.telegram.sent)
+        self.check_the_plans(number, self.language[person])
+        return number
+
+    def plans_of(self, chat: int) -> list[tuple[str, date]]:
+        return sorted(self.agreed[chat].values(), key=lambda one: (one[1], one[0].split(":")[1]))
+
+    def called(self, idea: str, language: str, short: bool = False) -> str:
+        """An idea's line in the list, or `short` on its button. Then it has none if the data no longer has the idea."""
+        kind, found = idea[0], self.found(idea)
+        if found is None:
+            return "" if short else SAYS_OF_PLANS[language]["gone"]
+        name, english = found
+        if short:
+            return f"{ {'o': '🚇', 's': '🧭'}.get(kind, '⛰️') } {name if language == 'zh' else english}"
+        trips = SAYS_OF_TRIPS[language]
+        before = {"o": "🚇 ", "i": "⛰️ ", "s": trips["title"], "j": trips["with a hike"]}[kind]
+        return f"{before}{name if language == 'zh' else f'{english} {name}'}"
+
+    def found(self, idea: str) -> tuple[str, str] | None:
+        """The names of its hike or station."""
+        kind, thing, *_ = idea.split(":")
+        if kind in "ij":
+            named = {hike["id"]: (name, hike["english"]) for name, hike in self.hikes.items()}
+        else:
+            named = {self.key(name): (name, station["english"]) for name, station in self.stations.items()}
+        return named.get(thing)
+
+    def check_the_plans(self, number: int, language: str, cancelled: tuple[str, date] | None = None) -> None:
+        """That a list says what is planned in its chat, by day, and nothing else, and what was just cancelled."""
+        message, says = self.telegram.sent[number], SAYS_OF_PLANS[language]
+        plans = self.plans_of(message["chat"])
+        parts, rows, days = [], [], dict[date, list[str]]()
+        for idea, day in plans[:SHOWN]:
+            days.setdefault(day, [f"📅 {in_words(day, language)}"]).append(self.called(idea, language))
+            opens = {"text": self.called(idea, language, short=True), "callback_data": f"v:{idea}@{day:%Y%m%d}"}
+            cancels = {"text": says["cancel"], "callback_data": f"z:{idea}@{day:%Y%m%d}"}
+            rows.append([opens, cancels] if opens["text"] else [cancels])
+        if cancelled is not None:
+            idea, day = cancelled
+            parts.append(says["cancelled"].format(self.called(idea, language), in_words(day, language)))
+            rows.append([{"text": says["undo"], "callback_data": f"r:{idea}@{day:%Y%m%d}"}])
+        parts += [says["title" if plans else "none"], *("\n".join(lines) for lines in days.values())]
+        parts += [says["more"].format(len(plans) - SHOWN)] if len(plans) > SHOWN else []
+        parts += [says["hint"]] if plans else []
+        assert message["text"].split("\n\n") == parts, (message["text"], parts)
+        if not plans:
+            rows += [
+                [{"text": message["rows"][n - 3][0]["text"], "callback_data": data}] for n, data in enumerate("dht")
+            ]
+        assert message["rows"] == rows, (message["rows"], rows)
+        self.done["lists"] += 1
+
+    def open(self, number: int, person: int, idea: str, day: date) -> None:
+        """Taps a plan in the list. The same idea for the same day comes below it, with today's forecast."""
+        before, language = self.telegram.sent[number], self.language[person]
+        new = self.brings(number, person, re.escape(f"v:{idea}@{day:%Y%m%d}"))
+        assert self.telegram.sent[number] is before, "the list is gone"
+        name, _ = self.found(idea) or ("", "")
+        self.done["opened"] += 1
+        if idea[0] == "o":
+            assert self.check(new, language, day) == name
+            return
+        check = self.check_hike if idea[0] == "i" else self.check_trip
+        assert check(new, language, day=day) == name, (idea, self.telegram.sent[new]["text"])
+        assert self.is_planned(before["chat"], self.idea(new), day), (idea, self.idea(new))
+        self.remember("h" if idea[0] == "i" else "t", new, name)
+
+    def cancel(self, number: int, person: int, idea: str, day: date) -> None:
+        self.turns_into(number, person, re.escape(f"z:{idea}@{day:%Y%m%d}"))
+        del self.agreed[self.telegram.sent[number]["chat"]][idea.split(":")[1]]
+        self.check_the_plans(number, self.language[person], (idea, day))
+        self.done["cancelled"] += 1
+
+    def undo(self, number: int, person: int, idea: str, day: date) -> None:
+        self.turns_into(number, person, re.escape(f"r:{idea}@{day:%Y%m%d}"))
+        self.agreed[self.telegram.sent[number]["chat"]][idea.split(":")[1]] = (idea, day)
+        self.check_the_plans(number, self.language[person])
+
+    def plans_after_the_restart(self) -> None:
+        """The bot still has them, and the buttons on lists and ideas from before it still work. A plan that has moved
+        to another day since a list came isn't cancelled there: the list shows the new day."""
+        for turn, chat in enumerate(ALLOWED):
+            person, old = self.somebody(chat, turn * len(ALLOWED)), self.lists[chat]
+            self.asks_for_the_plans(chat, person)
+            idea, day = random.choice(self.plans_of(chat)[:SHOWN])
+            self.cancel(old, person, idea, day)
+            self.undo(old, person, idea, day)
+            mine = [
+                n for n, message in self.telegram.sent.items() if message["chat"] == chat and n <= self.telegram.old
+            ]
+            adds = [n for n in mine if '"k:' in json.dumps(self.telegram.sent[n]["rows"])]
+            if adds:
+                self.keep(random.choice(adds), person)
+            number = self.asks_for_the_plans(chat, person)
+            idea, day = random.choice(self.plans_of(chat)[:SHOWN])
+            self.puts_in(chat, person, number, f"k:{idea}@{day + timedelta(days=30):%Y%m%d}")
+            self.turns_into(number, person, re.escape(f"z:{idea}@{day:%Y%m%d}"))
+            self.check_the_plans(number, self.language[person])
+
+    def open_in_the_storm(self) -> None:
+        """A plan for tomorrow in the district where it thunders on all the days. The answer says why it won't do, below
+        the list, and has the calendar: another day there moves the plan."""
+        for person in (ANNA, BEN):
+            language, name = self.language[person], random.choice(sorted(self.flooded - self.shut - self.named))
+            tomorrow, week = (self.today() + timedelta(days=ahead) for ahead in (1, 7))
+            idea = f"i:{self.hikes[name]['id']}"
+            self.puts_in(person, person, self.lists[person], f"k:{idea}@{tomorrow:%Y%m%d}")
+            number = self.asks_for_the_plans(person, person)
+            before = self.telegram.sent[number]
+            answer = self.brings(number, person, re.escape(f"v:{idea}@{tomorrow:%Y%m%d}"))
+            text = self.telegram.sent[answer]["text"]
+            assert self.telegram.sent[number] is before and SAYS_OF_A_DAY[language]["not then"] in text, text
+            assert name in text and ("雷雨" if language == "zh" else "thunder") in text, text
+            self.press(answer, person, f"w:{idea}@{week:%Y%m%d}")
+            self.telegram.wait("the hike", lambda n=answer: self.telegram.sent[n].get("gone", False))  # type: ignore[misc]
+            self.others += 1
+            self.agree(person, idea, week)
+            new = len(self.telegram.sent)
+            assert self.check_hike(new, language, day=week) == name
+            self.remember("h", new, name)
+            self.asks_for_the_plans(person, person)
+
+    def many_plans(self) -> None:
+        """More than the list shows, and two that are no longer in the data. Then all are cancelled, one after the
+        other, until the list is empty, and the last one comes back."""
+        day = self.today() + timedelta(days=100)
+        for person in (ANNA, BEN):
+            ideas = [f"i:{hike['id']}" for hike in self.hikes.values()] + ["i:gone", "s:X99:Q1"]
+            for idea in ideas:
+                self.puts_in(person, person, self.lists[person], f"k:{idea}@{day:%Y%m%d}")
+            over = self.telegram.tap(
+                person, person, self.lists[person], f"k:i:gone@{self.today() - timedelta(1):%Y%m%d}"
+            )
+            number = self.asks_for_the_plans(person, person)
+            assert self.telegram.answered[over] == SAYS_OF_PLANS[self.language[person]]["over"]
+            assert len(self.agreed[person]) >= len(ideas) > SHOWN
+            while self.agreed[person]:
+                idea, then = self.plans_of(person)[0]
+                self.cancel(number, person, idea, then)
+            self.undo(number, person, idea, then)
+            self.cancel(number, person, idea, then)
+            self.asks_for_the_plans(person, person)
 
     def title(self, number: int) -> str:
         """The Chinese name of the hike or the station that a message is about, which comes last. None if it's about
@@ -1544,7 +1832,9 @@ class Proof:
         self.telegram.wait("the hike", lambda: self.telegram.sent[question] is not before)
         number = len(self.telegram.sent)
         self.others += 1
-        assert self.telegram.sent[question].get("gone") and self.check_hike(number, language, day=week) == name
+        assert self.telegram.sent[question].get("gone")
+        self.agree(chat, self.idea(number), week)
+        assert self.check_hike(number, language, day=week) == name
         self.remember("h", number, name)
 
     def is_hike(self, message: dict[str, Any], names: Collection[str]) -> bool:
@@ -1587,7 +1877,7 @@ class Proof:
         for the same day if somebody chose one."""
         found = re.search(r"d@(\d{8})", json.dumps(self.telegram.sent[number]["buttons"]))
         day = datetime.strptime(found[1], "%Y%m%d").date() if found else None
-        person, station = (chat, self.check(number, self.language[chat], day))
+        person, station = chat, self.telegram.sent[number]["text"].splitlines()[0].rsplit(" ", 1)[-1]
         first, seen, count = self.names(number), Counter(self.names(number)), len(self.telegram.sent)
         while True:
             before, onward = self.names(number), SAYS[self.language[person]][1]
@@ -1629,15 +1919,17 @@ class Proof:
         """Everything a stranger can do, then a draw in each chat on the list: the bot takes one thing after the other,
         so once the draws are there, it has seen the rest."""
         sent = len(self.telegram.sent)
-        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/lang", "頂溪", "hello")
+        texts = ("/start", "/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/plans", "/lang", "頂溪", "hello")
         writes = [(STRANGER, STRANGER, text) for text in texts]
         # Not even a friend gets one, in a group that isn't on the list.
-        writes += [(STRANGE_GROUP, ANNA, text) for text in ("/draw", "/mrt 頂溪", "頂溪")]
+        writes += [(STRANGE_GROUP, ANNA, text) for text in ("/draw", "/mrt 頂溪", "/plans", "頂溪")]
         for write in writes:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
-        buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
+        buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", "q", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
+        idea, day = self.plans_of(ANNA)[0]
+        buttons += [f"{does}:{idea}@{day:%Y%m%d}" for does in "kvzr"]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
         self.draws(len(ALLOWED))
         assert len(self.telegram.sent) == sent + len(ALLOWED), "a stranger got a message"
@@ -1659,7 +1951,7 @@ class Proof:
         telegram = self.telegram
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
-        commands = ["draw", "hike", "trip", "mrt", "lang", "start"]
+        commands = ["draw", "hike", "trip", "mrt", "plans", "lang", "start"]
         assert telegram.commands == {"": commands, "zh": commands}, telegram.commands
 
         started = time.monotonic()
@@ -1682,6 +1974,8 @@ class Proof:
         self.google.down = False
         by_google, googles_share = dict(self.trips), self.google.asked
         self.plans((None, 1, 2, 5, 9, 60))
+        self.plan_what_is_near()
+        self.look_at_the_plans()
         self.days_that_are_over()
         assert self.google.asked < FREE, self.google.asked
         self.old_buttons()
@@ -1691,7 +1985,9 @@ class Proof:
         for person, words in ((ANNA, chinese), (BEN, english)):
             help = self.ask(person, person, "/start")
             assert help["text"].startswith(words), help["text"]
-            assert [one["callback_data"] for one in help["buttons"].values()] == ["d", "h", "t", "m"], help["buttons"]
+            assert [one["callback_data"] for one in help["buttons"].values()] == ["d", "h", "t", "m", "q"], help[
+                "buttons"
+            ]
             assert "data.gov.tw/dataset/7777" in help["html"] and "openstreetmap.org/copyright" in help["html"]
             assert "data.gov.tw/dataset/145689" in help["html"] and "opendata.cwa.gov.tw" in help["html"]
             assert "www.ymsnp.gov.tw" in help["html"] and "newtaipei.travel" in help["html"], help["html"]
@@ -1710,6 +2006,7 @@ class Proof:
         for data in ("l:BL", "l", "l:R", rf"o:{self.key('象山')}:\d+:0"):  # on lines from before the restart
             self.turns_into(menu, BEN, data)
         assert self.check(menu, "zh") == "象山"
+        self.plans_after_the_restart()
         others = self.strangers()  # with five more draws
         self.nearest("t")
         self.draws(TRIPS * 3 // 5, "/trip")
@@ -1721,6 +2018,7 @@ class Proof:
         self.draws(HIKES * 2 // 3 - BLIND, "/hike")
         in_the_storm = self.seen_hikes.keys() | set()
         self.plan_in_the_storm()
+        self.open_in_the_storm()
         self.nearest("h")
 
         self.restart(HALF)
@@ -1735,6 +2033,7 @@ class Proof:
         self.restart(DOWN)
         self.no_hike("現在讀不到氣象署的預報", "I can't read the weather office's forecast")
         self.plan_a_far_one("現在讀不到氣象署的預報", "I can't read the weather office's forecast")
+        self.many_plans()
         self.draws(len(ALLOWED))
 
         draws, places = sum(self.seen_stations.values()), len(self.seen_places)
@@ -1879,6 +2178,12 @@ class Proof:
             f"{self.trips['not that day']} times Google said that all was closed then, and the question came back",
         )
         report(
+            "The plans",
+            f"{self.done['added']} more by 📌; {self.done['lists']} lists had what their chat plans, by day, and "
+            f"nothing else: {self.done['opened']} plans opened, {self.done['cancelled']} cancelled one by one, and "
+            f"{self.done['moved']} moved to another day, also after a restart",
+        )
+        report(
             "Without a forecast",
             f"{self.no_forecast_yet} hikes were for a day that it doesn't reach yet, and each said so; for tomorrow "
             "none came in thunder, in a typhoon or while no forecast can be read",
@@ -1890,7 +2195,9 @@ class Proof:
         )
         report("Languages", "Chinese or English as each person's Telegram, or as they chose; the Chinese name always")
         report("Strangers", f"{others} messages and taps from two chats that aren't on the list: no answer to any")
-        report("Four restarts", "it kept the last stations, hikes and languages; buttons on old messages still work")
+        report(
+            "Four restarts", "it kept the last stations, hikes, plans and languages; buttons on old messages still work"
+        )
         report("No way out", "the bot's network reached only the stand-ins")
         report("Speed", f"{half / (DRAWS - 2 * len(ALLOWED)) * 1000:.0f} ms a station")
 

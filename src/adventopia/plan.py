@@ -1,15 +1,25 @@
-"""The day that somebody chose for an idea. The bot remembers no plan: the buttons carry the day, after what they carry
-anyway, as in h@20270102. So the next idea from such a button is for the same day."""
+"""The day that somebody chose for an idea. The buttons carry it after what they carry anyway, as in h@20270102, so the
+next idea from such a button is for the same day. The chat's plans, which store.py keeps, are such ideas with a day:
+
+    i:hushan            a hike                  o:R28:7:0          a station, with a page of its places
+    j:hushan            half a day with it      s:R28:Q1+Q2        half a day there, at these places
+"""
 
 from datetime import date, datetime, timedelta
 
 WEEKS, PAGES = 4, 6  # that the calendar shows at a time, and how often one can turn: nearly half a year in all
+SHOWN = 30  # plans in the list, the soonest first: Telegram takes 100 buttons, and each plan has two
 DAY = r"(?:@\d{8})?"  # at the end of what a button carries, for the patterns in bot.py
 
 
 def on(data: str, day: date | None) -> str:
     """What a button carries, for that day if there is one."""
     return data if day is None else f"{data}@{day:%Y%m%d}"
+
+
+def same(one: str, other: str) -> bool:
+    """Whether two ideas are the same, whichever page of a station's places they show."""
+    return one == other or (one[0] == other[0] == "o" and one.split(":")[1] == other.split(":")[1])
 
 
 def split(data: str) -> tuple[str, date | None]:

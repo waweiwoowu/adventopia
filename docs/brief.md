@@ -64,14 +64,25 @@ A Telegram bot in Docker that draws a station:
 - **A hike for a later day comes without a forecast,** which reaches about three days ahead. It says so. Closed trails
   and daylight count on every day.
 - **Google knows the hours of seven days.** For a later half day, nobody checked them.
-- **Nothing is stored,** and nobody is reminded: the message is the plan.
+- **Nobody is reminded,** since the bot never writes first.
+
+## Sixth piece
+
+`/plans` shows what a chat has planned, by day, and cancels it.
+
+- **An idea is planned once you choose a day for it.** What chance then draws for that day is not, until you tap 📌.
+- **One plan for each hike or station:** another day moves it, and so does half a day instead of the station.
+- **A name brings the idea again,** with the newest forecast, or why it won't do any more.
+- **❌ 取消 cancels it** in the same message, and ↩️ 復原 undoes that.
+- **They are the chat's:** in a group, everyone sees them and can cancel them. In your private chat, you see only yours.
+- **Once the day is over,** the plan is gone.
 
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
 - 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
 - From each of the 155 stations, the buttons give a hike and half a day.
-- You have planned a day out with friends on staging, for a day that isn't today.
+- You have planned a day out with friends on staging, for a day that isn't today, and cancelled one in `/plans`.
 - A stranger gets no answer.
 - It still draws after a restart, and without its data sources.
 
@@ -85,7 +96,7 @@ A Telegram bot in Docker that draws a station:
 - Send you up a hill in heavy rain, or too late to be down before dark. If no forecast reaches the day yet, it says so.
 - Show a place as open when nobody checked. It says so.
 - Write first, or answer strangers.
-- Keep where you are. It remembers only a chat's ideas and a person's language.
+- Keep where you are. It remembers only a chat's ideas and plans, and a person's language.
 - Cost money: it stops at Google's free amount, 1,000 questions a month.
 - Put a key or a friend's id in the repo.
 

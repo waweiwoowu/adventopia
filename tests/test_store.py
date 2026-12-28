@@ -5,6 +5,8 @@ from pathlib import Path
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
 from adventopia.store import Store
 
+NEW_YEAR = date(2027, 1, 1)
+
 
 def test_each_chat_has_its_own_last_stations(tmp_path: Path) -> None:
     store = Store(tmp_path / "db")
@@ -33,6 +35,43 @@ def test_what_comes_again_for_another_day_counts_once(tmp_path: Path) -> None:
     assert (store.recent_hikes(7), store.recent_hikes(8)) == (["hushan", "maokong"], ["maokong"])
 
 
+def test_each_chat_has_its_own_plans_by_day(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    store.plan(7, "i:hushan", NEW_YEAR + timedelta(days=9))
+    store.plan(7, "o:R28:7:0", NEW_YEAR)
+    store.plan(-100, "j:hushan", NEW_YEAR)
+    assert store.plans(7, NEW_YEAR) == [("o:R28:7:0", NEW_YEAR), ("i:hushan", NEW_YEAR + timedelta(days=9))]
+    assert (store.plans(-100, NEW_YEAR), store.plans(8, NEW_YEAR)) == ([("j:hushan", NEW_YEAR)], [])
+    store.close()
+    assert len(Store(tmp_path / "db").plans(7, NEW_YEAR)) == 2  # also after a restart
+
+
+def test_another_day_moves_a_plan_and_the_same_hike_or_station_has_only_one(tmp_path: Path) -> None:
+    store, later = Store(tmp_path / "db"), NEW_YEAR + timedelta(days=9)
+    for idea, day in (("i:hushan", NEW_YEAR), ("i:hushan", later), ("o:R28:7:0", NEW_YEAR), ("s:R28:Q1+Q2", NEW_YEAR)):
+        store.plan(7, idea, day)
+    assert store.plans(7, NEW_YEAR) == [("s:R28:Q1+Q2", NEW_YEAR), ("i:hushan", later)]
+
+
+def test_a_plan_can_be_cancelled_but_not_by_a_list_that_is_older_than_its_day(tmp_path: Path) -> None:
+    store, later = Store(tmp_path / "db"), NEW_YEAR + timedelta(days=9)
+    for chat in (7, 8):
+        store.plan(chat, "i:hushan", later)
+    assert not store.cancel(7, "i:hushan", NEW_YEAR)
+    assert store.plans(7, NEW_YEAR) == [("i:hushan", later)]
+    assert [store.cancel(7, "i:hushan", later) for _ in range(2)] == [True, True]  # tapped twice
+    assert (store.plans(7, NEW_YEAR), store.plans(8, NEW_YEAR)) == ([], [("i:hushan", later)])
+
+
+def test_a_plan_is_forgotten_once_its_day_is_over(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    store.plan(7, "i:hushan", NEW_YEAR)
+    store.plan(8, "i:hushan", NEW_YEAR)
+    assert len(store.plans(7, NEW_YEAR)) == 1  # it's still that day
+    assert store.plans(7, NEW_YEAR + timedelta(days=1)) == []
+    assert store.plans(8, NEW_YEAR) == []  # also those of a chat that didn't ask
+
+
 def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp_path: Path) -> None:
     db = sqlite3.connect(tmp_path / "db")
     db.executescript(  # one from before the hikes, and one from when a chat could say what isn't for it
@@ -45,7 +84,9 @@ def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp
     db.close()
     store = Store(tmp_path / "db")
     store.drew_hike(7, "maokong")
+    store.plan(7, "i:hushan", NEW_YEAR)
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
+    assert store.plans(7, NEW_YEAR) == [("i:hushan", NEW_YEAR)]
     store.close()
     db = sqlite3.connect(tmp_path / "db")
     assert db.execute("SELECT * FROM excluded").fetchall() == [(7, "s", "BL02")]
@@ -85,5 +126,6 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
+    ideas["planned"] = ["chat", "thing", "idea", "day"]
     others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
     assert columns == {**ideas, **others, "person": ["id", "language"]}

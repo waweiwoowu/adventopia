@@ -1,6 +1,6 @@
-"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, and each person's language. Nothing
-else of anybody: no names, no messages, and not where anybody is. It also has Telegram's name for each hike's map that
-Telegram got, and how many questions Google got on each day.
+"""What the bot remembers, in one SQLite file: each chat's last stations and hikes, its plans until their day is over,
+and each person's language. Nothing else of anybody: no names, no messages, and not where anybody is. It also has
+Telegram's name for each hike's map that Telegram got, and how many questions Google got on each day.
 
 A file from before 27 December 2026 also has the table `excluded`, with what a chat had said isn't for it. Nothing reads
 that any more."""
@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS drawn (number INTEGER PRIMARY KEY, chat INTEGER NOT N
 CREATE INDEX IF NOT EXISTS drawn_chat ON drawn (chat, number);
 CREATE TABLE IF NOT EXISTS hiked (number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, hike TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS hiked_chat ON hiked (chat, number);
+CREATE TABLE IF NOT EXISTS planned (chat INTEGER NOT NULL, thing TEXT NOT NULL, idea TEXT NOT NULL, day TEXT NOT NULL,
+    PRIMARY KEY (chat, thing)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY, language TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS picture (hash TEXT PRIMARY KEY, file TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS asked (day TEXT PRIMARY KEY, times INTEGER NOT NULL) WITHOUT ROWID;
@@ -61,6 +63,28 @@ class Store:
                 (chat, keep),
             )
 
+    def plan(self, chat: int, idea: str, day: date) -> None:
+        """Remembers what the chat plans for the day, as a button carries it: plan.py says how. The same hike or station
+        is planned only once, so another day moves it."""
+        with self._db:
+            row = (chat, _thing(idea), idea, f"{day}")
+            self._db.execute("INSERT OR REPLACE INTO planned (chat, thing, idea, day) VALUES (?, ?, ?, ?)", row)
+
+    def cancel(self, chat: int, idea: str, day: date) -> bool:
+        """Forgets the plan, unless it's for another day by now. Gives whether the chat has no plan for that hike or
+        station any more."""
+        with self._db:
+            this = (chat, _thing(idea))
+            self._db.execute("DELETE FROM planned WHERE chat = ? AND thing = ? AND day = ?", (*this, f"{day}"))
+            return self._db.execute("SELECT 1 FROM planned WHERE chat = ? AND thing = ?", this).fetchone() is None
+
+    def plans(self, chat: int, today: date) -> list[tuple[str, date]]:
+        """The chat's, the soonest first. Those whose day is over are forgotten."""
+        with self._db:
+            self._db.execute("DELETE FROM planned WHERE day < ?", (f"{today}",))
+        rows = self._db.execute("SELECT idea, day FROM planned WHERE chat = ? ORDER BY day, thing", (chat,))
+        return [(idea, date.fromisoformat(day)) for idea, day in rows]
+
     def language(self, person: int) -> str | None:
         """The one they chose."""
         row = self._db.execute("SELECT language FROM person WHERE id = ?", (person,)).fetchone()
@@ -92,3 +116,8 @@ class Store:
                 (f"{today}",),
             )
         return True
+
+
+def _thing(idea: str) -> str:
+    """The hike or the station in it."""
+    return idea.split(":")[1]

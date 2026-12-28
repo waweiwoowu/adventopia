@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from adventopia import draw, texts
+from adventopia import draw, plan, texts
 from adventopia.__main__ import Discreet, allowed_chats
 from adventopia.draw import Outing
 from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, Hike
@@ -60,6 +60,44 @@ def test_the_question_for_the_day() -> None:
     assert texts.no_hike_then(date(2027, 1, 2), today, "en").startswith("📅 Saturday 2 January: no hike will do.")
 
 
+def test_the_plans_by_day() -> None:
+    today, hushan = date(2026, 12, 28), HIKES.hikes["hushan"]
+    tomorrow, day = date(2026, 12, 29), date(2027, 1, 2)
+    those: list[tuple[str, date, Station | Hike | None]]
+    those = [("s:R15:1+2", tomorrow, JIANTAN), ("i:hushan", day, hushan), ("o:R99:7:0", day, None)]
+    assert texts.plans(those, 0, None, today, "zh").split("\n\n") == [
+        "📌 <b>計畫</b>",
+        "📅 <b>明天 12/29（二）</b>\n🧭 半日遊：劍潭",
+        "📅 <b>1/2（六）</b>\n⛰️ 虎山\n❔ 資料裡已經沒有的點子",
+        "<i>點名字，我就用最新的預報再看一次。</i>",
+    ]
+    english = texts.plans(those[:1], 3, ("j:hushan", day, hushan), today, "en").split("\n\n")
+    assert english[0] == f"❌ Cancelled: ⛰️ Half a day at {hushan.english} 虎山 · Saturday 2 January"
+    assert english[2] == "📅 <b>Tomorrow, Tuesday 29 December</b>\n🧭 Half a day at Jiantan 劍潭"
+    assert english[3] == "… and 3 more, for later days."
+    assert (texts.on_a_plan("j:hushan", hushan, "zh"), texts.on_a_plan("o:R15:7:0", JIANTAN, "en")) == (
+        "⛰️ 虎山",
+        "🚇 Jiantan",
+    )
+
+
+def test_no_plans() -> None:
+    today = date(2026, 12, 28)
+    assert texts.plans([], 0, None, today, "zh").startswith("📌 還沒有計畫。")
+    text = texts.plans([], 0, ("i:gone", today, None), today, "en")
+    assert text.startswith(
+        "❌ Cancelled: ❔ An idea that is no longer in my data · Today, Monday 28 December\n\n📌 No plans"
+    )
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_the_longest_list_of_plans_fits_into_a_message(language: str) -> None:
+    today = date(2026, 12, 28)
+    longest = sorted(HIKES.hikes.values(), key=lambda hike: -len(hike.name + hike.english))[: plan.SHOWN]
+    those = [(f"j:{hike.id}", today + timedelta(days=n + 1), hike) for n, hike in enumerate(longest)]
+    assert len(those) == plan.SHOWN and len(texts.plans(those, 99, those[0], today, language)) <= 4096
+
+
 def test_a_station_without_a_place() -> None:
     station = replace(JIANTAN, walks=())
     assert texts.station(station, [], "zh").splitlines()[2:] == ["", "走路 15 分鐘內沒有特別推薦的景點。"]
@@ -79,7 +117,8 @@ def test_the_menu() -> None:
 def test_both_languages_say_the_same_things_and_fit_where_telegram_shows_them() -> None:
     chinese, english = texts.SAYS["zh"], texts.SAYS["en"]
     assert chinese.keys() == english.keys()
-    assert all(len(says["no_longer"]) <= 200 for says in texts.SAYS.values())  # for whoever tapped
+    told = [says[what] for says in texts.SAYS.values() for what in ("no_longer", "kept", "over")]
+    assert all(len(text) <= 200 for text in told)  # for whoever tapped
 
 
 def query(link: str) -> str:

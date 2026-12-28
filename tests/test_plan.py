@@ -26,6 +26,17 @@ def test_the_longest_button_fits_into_telegrams_64_bytes() -> None:
     assert len(longest) <= 64, longest
 
 
+def test_a_station_is_the_same_idea_whichever_places_it_shows() -> None:
+    assert plan.same("o:R28:7:0", "o:R28:7:1") and plan.same("i:hushan", "i:hushan")
+    for one, other in (
+        ("o:R28:7:0", "o:R05:7:0"),
+        ("o:R28:7:0", "s:R28:Q1"),
+        ("s:R28:Q1", "s:R28:Q1+Q2"),
+        ("i:hushan", "j:hushan"),
+    ):
+        assert not plan.same(one, other) and not plan.same(other, one)
+
+
 @pytest.mark.parametrize("ahead", range(7))
 def test_the_calendar_has_each_day_once_from_the_first_on(ahead: int) -> None:
     first = MONDAY + timedelta(days=ahead)
