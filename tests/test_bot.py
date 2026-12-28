@@ -19,7 +19,7 @@ from adventopia.store import Store
 from tests.weather import MONDAY, forecast  # 9:00 on 2 November 2026; the sun sets at 17:13
 
 TODAY, CHAT = MONDAY.date(), 7
-LINKS, THIS = ["🗺 看路線", "🚇 怎麼去"], ["✏️ 改計畫", "❌ 取消計畫", "📌 看所有計畫"]
+LINKS, THIS = ["🗺 看路線", "🚇 怎麼去"], ["✏️ 改計畫", "❌ 取消計畫", "💬 傳到 LINE", "📌 看所有計畫"]
 WENT, WHETHER = "🏁 去過了", ["🏁 去過了", "❌ 沒去", "📅 改天再去", "📌 看所有計畫"]
 
 

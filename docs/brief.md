@@ -104,6 +104,16 @@ you were there.
   come with hours that nobody checked.
 - **Strangers** learn their own id and where the code is, since anybody can run a bot of their own.
 
+## Ninth piece
+
+💬 傳到 LINE is under a plan, since that's where you talk with friends.
+
+- **You choose who gets it:** on your phone, it opens LINE with the plan as a message. The bot sends nothing there.
+- **In the message:** the hike or station, the date, how long and how to get there, or the places. It's plain text, so
+  friends need no Telegram.
+- **True on any day:** it says 1/2（六）, never 明天, and no forecast or closing time. It asks to look again before going.
+- **Only on phones,** since LINE on a computer can't open such a link.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
@@ -111,6 +121,7 @@ you were there.
 - From each of the 155 stations, the buttons give a hike and half a day.
 - You have planned a day out with friends on staging, for a day that isn't today, and changed one in `/plans`.
 - A stranger gets only their own id, and where the code is.
+- You have asked a friend along on LINE, with a plan from the bot.
 - You have let a friend in, and they have drawn something on their own.
 - It still draws after a restart, and without its data sources.
 

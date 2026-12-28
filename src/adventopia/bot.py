@@ -7,7 +7,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
 from itertools import batched
 from pathlib import Path
@@ -46,7 +46,7 @@ from adventopia.hikes import Hike, Hikes
 from adventopia.metro import Metro
 from adventopia.names import Names
 from adventopia.outside import News, Outside
-from adventopia.places import LINES, Places, Station
+from adventopia.places import LINES, Place, Places, Station
 from adventopia.plan import ANY, Then
 from adventopia.store import Store
 from adventopia.texts import CHINESE, ENGLISH, SAYS
@@ -561,7 +561,7 @@ class Bot:
 
     def _planned(self, idea: str, then: Then, language: str) -> InlineKeyboardMarkup:
         """What stands below a plan. From its day on, one can say that they went. If its hike or station is gone from
-        the data, one can't change it."""
+        the data, one can't change it, or send it to anybody."""
         says, what, today = SAYS[language], self._what(*idea.split(":")), _today()
         assert then.day is not None  # every plan has one
         if then.day < today:
@@ -569,6 +569,7 @@ class Bot:
         rows = [[_button(says["cancel"], plan.on(f"z:{idea}", then))], [_button(says["see_plans"], "q")]]
         if what is not None:
             rows[0].insert(0, _button(says["change_plan"], plan.on(f"e:{idea}", then)))
+            rows[1].insert(0, _on_line(idea, then.day, what, language))
         if then.day == today:
             rows.insert(0, [_button(says["went"], plan.on(f"g:{idea}", then))])
         if what is not None:
@@ -1022,6 +1023,17 @@ def _hike_links(hike: Hike, language: str) -> list[InlineKeyboardButton]:
     says = SAYS[language]
     route = InlineKeyboardButton(says["route"], url=texts.route(hike))
     return [route, InlineKeyboardButton(says["there"], url=texts.way_there(hike))]
+
+
+def _on_line(idea: str, day: date, what: Station | Hike, language: str) -> InlineKeyboardButton:
+    """Sends a plan to friends on LINE. The bot itself sends nothing there: whoever taps does, on their phone."""
+    kind, _, *rest = idea.split(":")
+    walks: Sequence[tuple[Place, int]] = ()
+    if isinstance(what, Station):
+        walks = (
+            draw.page(what, int(rest[0]), int(rest[1])) if kind == "o" else trip.only(what, rest[0].split("+")).walks
+        )
+    return InlineKeyboardButton(SAYS[language]["on_line"], url=texts.on_line(idea, day, what, walks, language))
 
 
 def _food(station: Station, language: str) -> InlineKeyboardButton:

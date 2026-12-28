@@ -81,12 +81,30 @@ of nearly half a year. You get the same idea for that day, with its sunset, and 
 
 [ 🗺 看路線 ]  [ 🚇 怎麼去 ]
 [ ✏️ 改計畫 ]  [ ❌ 取消計畫 ]
-[ 📌 看所有計畫 ]
+[ 💬 傳到 LINE ]  [ 📌 看所有計畫 ]
 ```
 
 ✏️ 改計畫 brings the buttons that look for something else, such as 🎲 再抽一座山, all for the same day. Nothing changes
 until you tap ✅ 忠義山改成這個 below something that you like better, or choose another day with 📅. ↩️ 不改了 leaves the
 plan as it is. ❌ 取消計畫 cancels it, and can be undone.
+
+💬 傳到 LINE is for asking friends along. On a phone it opens LINE with the plan as a message, and you choose who gets it.
+Your friends need no Telegram:
+
+```
+⛰️ 忠義山
+📅 1/2（六）
+
+從行天宮上山，幾乎都在樹蔭下，山頂看觀音山和淡水河。
+去：🔴 忠義 R24
+4.7 公里 · 爬升 210 公尺 · 約 2 小時，含休息
+
+出發前再看一次天氣，和步道有沒有封閉。
+
+🚇 怎麼去 https://www.google.com/maps/dir/…
+```
+
+It's the plan as it was then. If you change it, send it again. LINE on a computer can't open such a link.
 
 `/plans` or 📌 看所有計畫 lists what this chat has planned, by day:
 
@@ -179,7 +197,7 @@ and for a slip such as 丁溪 it offers similar names.
   that they're in, and reminds nobody of a plan. It remembers each chat's last stations and hikes, its plans, until 30
   days after their day, those that you say came true, which of its own messages lists the plans, each person's language,
   and the ids of those whom the owner let in, and nothing else. It keeps no names, and not who planned or went. Google
-  gets only the names and points of the places, and the points where hikes end.
+  gets only the names and points of the places, and the points where hikes end. LINE gets a plan only when you send it.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
   calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too. So do

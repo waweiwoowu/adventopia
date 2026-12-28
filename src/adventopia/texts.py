@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from html import escape, unescape
 from itertools import groupby
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.google import Restaurant
@@ -60,6 +60,8 @@ SAYS = {
         "changed_since": "這個計畫已經改過、取消，或記成去過了。打 /plans 看現在的。",
         "plans": "看計畫、改計畫或取消",
         "see_plans": "📌 看所有計畫",
+        "on_line": "💬 傳到 LINE",
+        "look_before": "出發前再看一次天氣，和步道有沒有封閉。",
         "all_plans": "📌 <b>計畫</b>",
         "no_plans": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
         "more_plans": "……還有 {} 個，日子更晚。",
@@ -96,7 +98,7 @@ SAYS = {
         "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
         "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n"
         "📅 不是今天要去？按「排日期」選一天，我就照那天排，也記在計畫裡。天氣預報只到大約三天後，"
-        "更遠的日子出發前要再看一次。\n"
+        "更遠的日子出發前要再看一次。約朋友的話，計畫下面有個按鈕能傳到 LINE（要用手機）。\n"
         "🏁 去過了？從那天起，計畫下面有個按鈕可以記下來，下次再出現，我會說去過了。"
         "沒說的計畫，{waits} 天後我就忘了。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/plans 看計畫、改計畫或取消\n"
@@ -247,6 +249,8 @@ SAYS = {
         "changed_since": "This plan has been changed, cancelled or done since. Send /plans to see what there is now.",
         "plans": "See, change or cancel the plans",
         "see_plans": "📌 See all plans",
+        "on_line": "💬 Send on LINE",
+        "look_before": "Before you go, look at the weather again, and whether the trail is open.",
         "all_plans": "📌 <b>Plans</b>",
         "no_plans": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
         "more_plans": "… and {} more, for later days.",
@@ -284,7 +288,8 @@ SAYS = {
         "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
         "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n"
         "📅 Not for today? Tap “Plan a day” and choose one: I plan for that day, and keep it with the plans. The "
-        "forecast reaches only about three days ahead, so for a later one look at the weather again before you go.\n"
+        "forecast reaches only about three days ahead, so for a later one look at the weather again before you go. "
+        "To ask friends along, a plan has a button that sends it on LINE, from a phone.\n"
         "🏁 Been there? From that day on, a plan has a button to say so, and when the place comes up again, I tell "
         "you. I forget a plan {waits} days after its day if nobody says.\n\n"
         "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n"
@@ -494,6 +499,33 @@ def on_a_plan(idea: str, day: date, what: Station | Hike | None, language: str) 
     return f"{name} · {day.month}/{day.day}" if language == CHINESE else f"{name} · {day.day} {day:%b}"
 
 
+def on_line(idea: str, day: date, what: Station | Hike, walks: Sequence[tuple[Place, int]], language: str) -> str:
+    """The link that opens LINE on a phone with a plan as a message, for whoever they choose there. A station's plan
+    comes with its places. It has nothing that is only true now, such as the forecast, and nothing from Google. LINE
+    documents the link: developers.line.biz/en/docs/line-login/using-line-url-scheme"""
+    says = SAYS[language]
+    title = [_planned(idea, what, language), says["today"].format(day=first_up(the_day(day, None, language)))]
+    if isinstance(what, Hike):
+        about = [_safe(what.why if language == CHINESE else what.why_english)]
+        about += [says["go"].format(_ride(what.start, language, there=True)), _how_long(what, language)]
+        if what.note:
+            about.append(f"⚠️ {_safe(what.note if language == CHINESE else what.note_english)}")
+        if idea[0] == "j":
+            about.append(
+                says["after"].format(says["eat_at"].format(_both(what.end.station, what.end.station_english, language)))
+            )
+        parts = [title, about, [says["look_before"]], [f"{says['there']} {way_there(what)}"]]
+    else:
+        places = []
+        for place, minutes in walks:
+            moon = "🌙 " if place.kind == NIGHT_MARKET else ""
+            places.append(f"{moon}{_named(place, language)} · {says['minutes'].format(minutes)}")
+        if idea[0] == "s" and all(place.kind != NIGHT_MARKET for place, _ in walks):
+            places.append(f"🍜 {says['eat']}")
+        parts = [title, _lines(what, language), *([places, [says["unchecked"]]] if places else [])]
+    return "https://line.me/R/share?text=" + quote(_bare(_message(*parts)), safe="")
+
+
 def instead_of(what: Station | Hike | None, language: str) -> str:
     """On the button that puts another idea in the place of a plan."""
     says = SAYS[language]
@@ -650,18 +682,22 @@ def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[st
         when.append(says["alert"].format(_safe(words)))
 
     names = [_link(_pin(stop.at), _named(stop, language)) for stop in hike.via if stop.name]
-    time = _time(hike.minutes, chinese)
     how = [
         says["go"].format(_ride(hike.start, language, there=True, way=way)),
         says["walk"].format(" → ".join(names)),
         says["back"].format(_ride(hike.end, language, there=False)),
-        says["length"].format(km=f"{hike.metres / 1000:.1f}", up=round(hike.up, -1), time=time),
+        _how_long(hike, language),
     ]
     if hike.note:
         how.append(f"⚠️ {_safe(hike.note if chinese else hike.note_english)}")
 
     title = f"⛰️ <b>{_named(hike, language)}</b>"
     return [[title, _safe(hike.why if chinese else hike.why_english)], when, how, _open(outing, language)]
+
+
+def _how_long(hike: Hike, language: str) -> str:
+    time = _time(hike.minutes, language == CHINESE)
+    return SAYS[language]["length"].format(km=f"{hike.metres / 1000:.1f}", up=round(hike.up, -1), time=time)
 
 
 def _open(outing: Outing, language: str) -> list[str]:
@@ -718,7 +754,12 @@ def _meal(restaurant: Restaurant, visit: Visit, language: str) -> str:
 def fits_under_a_picture(text: str) -> bool:
     """Telegram takes 1,024 characters there, without the tags, and 4,096 in a message without a picture. An emoji may
     count as two."""
-    return len(unescape(re.sub(r"<[^>]+>", "", text)).encode("utf-16-le")) // 2 <= UNDER_A_PICTURE
+    return len(_bare(text).encode("utf-16-le")) // 2 <= UNDER_A_PICTURE
+
+
+def _bare(text: str) -> str:
+    """As people read it, without Telegram's tags."""
+    return unescape(re.sub(r"<[^>]+>", "", text))
 
 
 def about(places: Places, hikes: Hikes, language: str) -> str:
@@ -836,9 +877,9 @@ def _ride(end: End, language: str, there: bool, way: Way | None = None) -> str:
     return " · ".join([ride, says["every"].format(end.every), *last])
 
 
-def the_day(day: date, today: date, language: str) -> str:
-    """With its weekday, and what one calls it if it's near."""
-    ahead = (day - today).days
+def the_day(day: date, today: date | None, language: str) -> str:
+    """With its weekday, and what one calls it if it's near. Without `today`, it's right whenever somebody reads it."""
+    ahead = 99 if today is None else (day - today).days
     if language == CHINESE:
         soon = {-1: "昨天 ", 0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
         return f"{soon}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
