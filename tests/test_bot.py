@@ -1,4 +1,5 @@
-"""What depends on the hour of a plan's day. scripts/prove.py checks the rest of the bot, but can't turn the clock."""
+"""What scripts/prove.py can't check: the hour of a plan's day, since it can't turn the clock, and a bot that has no
+owner yet."""
 
 import asyncio
 from datetime import date, datetime, timedelta, tzinfo
@@ -8,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram.ext import ApplicationHandlerStop
 
 from adventopia import bot
 from adventopia.hikes import load as load_hikes
@@ -35,10 +37,10 @@ def taps(
     monkeypatch.setattr(bot, "datetime", Clock)
     news = News(forecast(storm=storm), (), (), (), (), ())
     outside: Any = SimpleNamespace(news=AsyncMock(return_value=news))
-    ours = bot.Bot(load(), load_hikes(), outside, None, Store(path / "db"), frozenset({CHAT}))
+    ours = bot.Bot(load(), load_hikes(), outside, None, Store(path / "db"), CHAT)
     number = ours.store.plan(CHAT, idea, day)
     picture = SimpleNamespace(photo=[SimpleNamespace(file_id="file-1")])
-    chat, photo = SimpleNamespace(id=CHAT), AsyncMock(return_value=picture)
+    chat, photo = SimpleNamespace(id=CHAT, type="private"), AsyncMock(return_value=picture)
     message = SimpleNamespace(chat=chat, reply_text=AsyncMock(), reply_photo=photo)
     query = SimpleNamespace(data=f"v~{number}", answer=AsyncMock())
     person = SimpleNamespace(id=CHAT, language_code="zh-hant")
@@ -87,3 +89,18 @@ def test_half_a_day_somewhere_counts_for_the_place_itself(tmp_path: Path, monkey
     ours.store.went(8, ours.store.plan(8, "i:hushan", TODAY))  # which is another chat
     text, _, _ = taps(tmp_path, monkeypatch, 9, "i:hushan", TODAY)
     assert text.splitlines()[1] == "🏁 去過了，上次是 2026/10/30"
+
+
+@pytest.mark.parametrize("text", ["/start", "/draw", "頂溪"])
+def test_without_an_owner_it_tells_anybody_only_their_id(text: str, tmp_path: Path) -> None:
+    nothing: Any = None  # it isn't needed
+    ours = bot.Bot(load(), load_hikes(), nothing, None, Store(tmp_path / "db"), None)
+    chat, person = SimpleNamespace(id=CHAT, type="private"), SimpleNamespace(id=CHAT, language_code="en")
+    message = SimpleNamespace(chat=chat, text=text, reply_text=AsyncMock())
+    update: Any = SimpleNamespace(
+        effective_chat=chat, effective_user=person, effective_message=message, message=message, callback_query=None
+    )
+    with pytest.raises(ApplicationHandlerStop):
+        asyncio.run(ours._only_the_allowed(update, nothing))
+    said = [call.args[0] for call in message.reply_text.await_args_list]
+    assert [f"<code>{CHAT}</code>" in one for one in said] == ([True] if text == "/start" else [])

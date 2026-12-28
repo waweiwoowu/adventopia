@@ -145,6 +145,7 @@ def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp
     number = store.plan(7, "i:hushan", NEW_YEAR)
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
     assert store.plans(7, NEW_YEAR) == {number: ("i:hushan", NEW_YEAR)}
+    assert store.whitelist() == {} and store.let_in(7)
     store.close()
     db = sqlite3.connect(tmp_path / "db")
     assert db.execute("SELECT * FROM excluded").fetchall() == [(7, "s", "BL02")]
@@ -164,6 +165,31 @@ def test_it_remembers_after_a_restart(tmp_path: Path) -> None:
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
     assert (store.language(7), store.language(8)) == ("zh", None)
     assert (store.file(b"a map"), store.file(b"the map, drawn again")) == ("file-2", None)
+
+
+def test_the_whitelist_keeps_its_order_and_who_may_ask_google(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    assert store.whitelist() == {}
+    assert [store.let_in(one) for one in (1003, -2002, 1002, 1003)] == [True, True, True, False]
+    store.lets_google(1002, True)
+    store.lets_google(9, True)  # who isn't on it
+    store.close()
+    store = Store(tmp_path / "db")
+    assert list(store.whitelist().items()) == [(1003, False), (-2002, False), (1002, True)]
+    assert not store.let_in(1002) and store.whitelist()[1002]  # which changes nothing
+    store.lets_google(1002, False)
+    assert not store.whitelist()[1002]
+
+
+def test_whoever_comes_back_has_their_plans_but_not_google(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    store.let_in(7)
+    store.lets_google(7, True)
+    number = store.plan(7, "i:hushan", NEW_YEAR)
+    assert [store.take_off(7) for _ in range(2)] == [True, False]
+    assert store.whitelist() == {}
+    assert store.let_in(7) and store.whitelist() == {7: False}
+    assert store.plans(7, NEW_YEAR) == {number: ("i:hushan", NEW_YEAR)}
 
 
 def test_google_gets_no_more_questions_in_a_month_than_are_free(tmp_path: Path) -> None:
@@ -188,4 +214,5 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
     ideas["listed"] = ["chat", "message", "language"]
     ideas["sqlite_sequence"] = ["name", "seq"]  # SQLite's own, so that no number comes twice
     others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
-    assert columns == {**ideas, **others, "person": ["id", "language"]}
+    people = {"person": ["id", "language"], "whitelist": ["number", "id", "google"]}
+    assert columns == {**ideas, **others, **people}
