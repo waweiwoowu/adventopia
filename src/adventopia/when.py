@@ -1,4 +1,5 @@
-"""When a hike can be walked: never in heavy rain, and down before dark. What isn't known counts as a no."""
+"""When a hike can be walked: never in heavy rain, and down before dark. What isn't known counts as a no, but for a day
+that somebody chose and that no forecast reaches yet."""
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -54,7 +55,8 @@ class Window:
     before: str  # what comes then: DARK, RAIN, STORM or WARNING
     waits: bool  # whether `first` is later than it had to be, for the rain to pass
     sunset: datetime
-    rain: tuple[tuple[datetime, datetime, int], ...]  # the hours of the day and their chance of rain
+    rain: tuple[tuple[datetime, datetime, int], ...]  # the hours of the day that have a forecast, and their chance
+    known: bool = True  # whether the forecast reaches the whole day
 
 
 def sunset(day: date) -> datetime:
@@ -72,21 +74,26 @@ def sunset(day: date) -> datetime:
     return datetime.combine(day, time(), TAIPEI) + timedelta(minutes=round(minutes))
 
 
+def too_late(hike: Hike, day: date, now: datetime) -> bool:
+    """Whether they can't be down before dark any more that day."""
+    return _earliest(day, now) + hike.time > sunset(day) - DUSK
+
+
 def window(
-    hike: Hike, day: date, now: datetime, forecast: Forecast, alerts: Iterable[Alert], dry: bool
+    hike: Hike, day: date, now: datetime, forecast: Forecast, alerts: Iterable[Alert], dry: bool, far: bool = False
 ) -> Window | str:
     """When to walk it that day. If not at all, why not: DARK, RAIN, STORM or WARNING. With `dry` it also keeps out of
-    the hours when rain is likely, without it only out of heavy rain."""
-    midnight = datetime.combine(day, time(), TAIPEI)
-    earliest = max(datetime.combine(day, MORNING, TAIPEI), _ten_minutes(now + AWAY, up=True))
-    set_ = sunset(day)
-    dark = set_ - DUSK
-    if earliest + hike.time > dark:
+    the hours when rain is likely, without it only out of heavy rain. A `far` day may be one that the forecast doesn't
+    reach yet, or only in part: then what it says of the day still counts."""
+    if too_late(hike, day, now):
         return DARK
+    midnight, earliest, set_ = datetime.combine(day, time(), TAIPEI), _earliest(day, now), sunset(day)
+    dark = set_ - DUSK
 
-    if not all(_covers(forecast.get(district, ()), earliest, dark) for district in hike.districts):
+    known = all(_covers(forecast.get(district, ()), earliest, dark) for district in hike.districts)
+    if not known and not far:
         return STORM  # for all we know
-    slots = [slot for district in hike.districts for slot in forecast[district]]
+    slots = [slot for district in hike.districts for slot in forecast.get(district, ())]
     slots = [slot for slot in slots if slot.end > midnight and slot.start < dark]
     alerts = [alert for alert in alerts if alert.city in hike.cities]
     alerts = [alert for alert in alerts if alert.end > max(now, midnight) and alert.start < dark]
@@ -112,7 +119,11 @@ def window(
             chances[slot.start, slot.end] = max(slot.rain, chances.get((slot.start, slot.end), 0))
     rain = tuple((*hours, chance) for hours, chance in sorted(chances.items()))
     last = _ten_minutes(down - hike.time, up=False)
-    return Window(day, first, last, down, before, first > earliest, set_, rain)
+    return Window(day, first, last, down, before, first > earliest, set_, rain, known)
+
+
+def _earliest(day: date, now: datetime) -> datetime:
+    return max(datetime.combine(day, MORNING, TAIPEI), _ten_minutes(now + AWAY, up=True))
 
 
 def _longest(

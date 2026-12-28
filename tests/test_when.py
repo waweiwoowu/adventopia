@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, load
-from adventopia.when import DARK, RAIN, STORM, TAIPEI, WARNING, WET, Alert, Window, sunset, window
+from adventopia.when import DARK, RAIN, STORM, TAIPEI, WARNING, WET, Alert, Window, sunset, too_late, window
 from tests.weather import MONDAY, forecast
 
 HIKES = load().hikes
@@ -48,6 +48,7 @@ def test_an_hour_to_get_there_then_two_to_walk() -> None:
     assert isinstance(window(EASY, TODAY, at(13, 40), forecast(), (), dry=True), Window)
     assert window(EASY, TODAY, at(13, 41), forecast(), (), dry=True) == DARK
     assert isinstance(window(EASY, TODAY + timedelta(days=1), at(13, 41), forecast(), (), dry=True), Window)
+    assert [too_late(EASY, TODAY, now) for now in (at(13, 40), at(13, 41))] == [False, True]
 
 
 def test_down_before_the_storm_and_not_after_it() -> None:
@@ -112,7 +113,10 @@ def test_hours_that_nobody_forecast_count_as_a_storm() -> None:
     gap = {"臺北市北投區": [slot for slot in whole if slot.start != at(12)]}
     assert window(EASY, TODAY, MONDAY, gap, (), dry=True) == STORM
     assert window(EASY, TODAY, MONDAY, {}, (), dry=True) == STORM
-    assert window(EASY, TODAY + timedelta(days=4), MONDAY, forecast(), (), dry=True) == STORM
+    later = TODAY + timedelta(days=4)
+    assert window(EASY, later, MONDAY, forecast(), (), dry=True) == STORM
+    look = window(EASY, later, MONDAY, forecast(), (), dry=True, far=True)  # but it's no wonder on a far day
+    assert isinstance(look, Window) and (look.known, look.rain, look.first) == (False, (), at(6, day=4))
 
 
 def test_never_too_late_and_never_in_heavy_rain() -> None:

@@ -51,8 +51,9 @@ class Store:
         return [idea for (idea,) in rows]
 
     def _add(self, table: str, column: str, chat: int, idea: str, keep: int) -> None:
-        """Remembers it, and forgets the chat's older ones."""
+        """Remembers it, once, though it may come again for another day. Forgets the chat's older ones."""
         with self._db:
+            self._db.execute(f"DELETE FROM {table} WHERE chat = ? AND {column} = ?", (chat, idea))
             self._db.execute(f"INSERT INTO {table} (chat, {column}) VALUES (?, ?)", (chat, idea))
             self._db.execute(
                 f"DELETE FROM {table} WHERE chat = ?1 AND number NOT IN "

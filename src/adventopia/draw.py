@@ -14,7 +14,7 @@ from adventopia.when import TAIPEI, Alert, Window, window
 
 REMEMBERED = 20  # a chat's last stations, which it doesn't get again
 HIKES_REMEMBERED = 10  # and its last hikes
-DAYS = 3  # today, tomorrow and the day after
+DAYS = 3  # today, tomorrow and the day after: the forecast always reaches these
 NEW = timedelta(days=14)  # a hike that a notice named since then may be closed, so it isn't drawn
 CLOSED = "closed"  # why not on a day, besides the reasons in when.py
 NOTICED, UNREAD, WEATHER = "noticed", "unread", "weather"  # and why not on any of the days
@@ -60,8 +60,9 @@ class Outing:
     hike: Hike
     window: Window
     today: date
-    skipped: tuple[str, ...]  # why not on the days before, one for each: DARK, RAIN, STORM, WARNING or CLOSED
-    wet: bool  # rain is likely on all the days, so this is the best there is
+    chosen: bool  # whether somebody chose the day
+    skipped: tuple[str, ...]  # or else why not on the days before, for each: DARK, RAIN, STORM, WARNING or CLOSED
+    wet: bool  # rain is likely on all the days, or on the chosen one, so this is the best there is
     alerts: tuple[Alert, ...]  # warnings for the day that don't rule it out, such as wind
     # What is told of it that doesn't rule it out either. None for what can't be read.
     notices: tuple[Notice, ...] | None  # Taipei's older ones that name it, the newest first
@@ -71,21 +72,23 @@ class Outing:
 
 
 def hike(
-    hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News, half_day: datetime | None = None
+    hikes: Iterable[Hike],
+    recent: Sequence[str],
+    now: datetime,
+    news: News,
+    half_day: datetime | None = None,
+    chosen: date | None = None,
 ) -> Outing | None:
     """A hike on the first day that has one: a dry day if there is one, or else a day with rain, but never with a storm.
     It isn't one of the chat's recent ones unless nothing else is left. None if no day will do, or nobody knows.
 
-    For a `half_day` that begins then, it's only on that day, dry, and not a recent one: a station does as well."""
-    if news.forecast is None or news.alerts is None:
+    For a `half_day` that begins then, it's only on that day, dry, and not a recent one: a station does as well. If
+    somebody has `chosen` a day, it's only on that one, even if the forecast doesn't reach it yet."""
+    if unread(news, now, chosen):
         return None
-    forecast, alerts = news.forecast, news.alerts
     today = now.astimezone(TAIPEI).date()
-    days = [today + timedelta(days=ahead) for ahead in range(DAYS)]
+    days = [today + timedelta(days=ahead) for ahead in range(DAYS)] if chosen is None else [chosen]
     open_ = [one for one in hikes if not _noticed(one, now, news)]
-
-    def look(one: Hike, day: date, dry: bool) -> Window | str:
-        return CLOSED if _shut(one, day, news) else window(one, day, now, forecast, alerts, dry)
 
     def fits(seen: Window | str) -> TypeGuard[Window]:
         return isinstance(seen, Window) and (half_day is None or seen.last >= half_day)
@@ -96,16 +99,19 @@ def hike(
         for ahead, day in enumerate(days):
             if half_day is not None and day != half_day.date():
                 continue
-            if found := [(one, seen) for one in left if fits(seen := look(one, day, dry))]:
+            if found := [(one, seen) for one in left if fits(seen := _look(one, day, now, news, dry))]:
                 one, seen = random.choice(found)
                 return Outing(
                     hike=one,
                     window=seen,
                     today=today,
-                    skipped=tuple(str(look(one, before, dry)) for before in days[:ahead]),
+                    chosen=chosen is not None,
+                    skipped=tuple(str(_look(one, before, now, news, dry)) for before in days[:ahead]),
                     wet=not dry,
                     alerts=tuple(
-                        a for a in alerts if a.city in one.cities and a.start < seen.down and a.end > seen.first
+                        alert
+                        for alert in news.alerts or ()
+                        if alert.city in one.cities and alert.start < seen.down and alert.end > seen.first
                     ),
                     notices=_that_name(one.notices, news.notices),
                     park=_that_name(one.park, news.park),
@@ -115,26 +121,50 @@ def hike(
     return None
 
 
-def first_hike(hikes: Iterable[Hike], now: datetime, news: News) -> Outing | None:
-    """The first of them, in this order, that will do on one of the days: a dry one if there is any. None if none will
-    do, or nobody knows."""
+def first_hike(hikes: Iterable[Hike], now: datetime, news: News, chosen: date | None = None) -> Outing | None:
+    """The first of them, in this order, that will do on one of the days, or on the `chosen` one: a dry one if there is
+    any. None if none will do, or nobody knows."""
     wet = None
     for one in hikes:
-        outing = hike([one], (), now, news)
+        outing = hike([one], (), now, news, chosen=chosen)
         if outing is not None and not outing.wet:
             return outing
         wet = wet or outing
     return wet
 
 
-def why_not(one: Hike, now: datetime, news: News) -> str:
+def why_not(one: Hike, now: datetime, news: News, chosen: date | None = None, dry: bool = False) -> str:
     """What is against a hike on all of the days: CLOSED, NOTICED, UNREAD if nobody knows the weather there, or else the
-    WEATHER."""
-    if _shut(one, now.astimezone(TAIPEI).date() + timedelta(days=DAYS - 1), news):
+    WEATHER. For a `chosen` day it's what is against that one: DARK, RAIN, STORM or WARNING instead of the WEATHER.
+    With `dry` it's for a half day, which likely rain rules out too."""
+    if _shut(one, chosen or now.astimezone(TAIPEI).date() + timedelta(days=DAYS - 1), news):
         return CLOSED
     if _noticed(one, now, news):
         return NOTICED
-    return WEATHER if all(district in (news.forecast or {}) for district in one.districts) else UNREAD
+    unknown = any(district not in (news.forecast or {}) for district in one.districts)
+    if unread(news, now, chosen) or (unknown and not _far(chosen, now)):
+        return UNREAD
+    if chosen is None:
+        return WEATHER
+    seen = _look(one, chosen, now, news, dry or bool(one.note))
+    return seen if isinstance(seen, str) else seen.before  # for a half day, it can come too soon
+
+
+def unread(news: News, now: datetime, chosen: date | None = None) -> bool:
+    """Whether the weather can't be read, though the forecast reaches the days, or the `chosen` one."""
+    return (news.forecast is None or news.alerts is None) and not _far(chosen, now)
+
+
+def _far(chosen: date | None, now: datetime) -> bool:
+    """Whether the forecast may not reach that day yet."""
+    return chosen is not None and (chosen - now.astimezone(TAIPEI).date()).days >= DAYS
+
+
+def _look(one: Hike, day: date, now: datetime, news: News, dry: bool) -> Window | str:
+    """When to walk it that day, or why not."""
+    if _shut(one, day, news):
+        return CLOSED
+    return window(one, day, now, news.forecast or {}, news.alerts or (), dry, _far(day, now))
 
 
 def _shut(one: Hike, day: date, news: News) -> bool:

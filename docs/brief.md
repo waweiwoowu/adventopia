@@ -53,11 +53,25 @@ A Telegram bot in Docker that draws a station:
 - **Nearest** counts the stops, the changes and the bus up the hill. 再遠一點 gives the next nearest.
 - **The same rules for weather, daylight and notices.** If a nearer one is out, it says which and why.
 
+## Fifth piece
+
+📅 排日期 is under every idea, for when you meet friends on another day.
+
+- **It asks:** today, or tomorrow if it's too late, or another day. For that it shows a calendar of nearly half a year.
+- **The same idea on that day:** the same station, hike or half day, with that day's sunset. Its buttons are for that
+  day too, so 再抽一座山 gives another hike for it.
+- **If it won't do then,** it says why, and the calendar is still there, with another idea for that day below it.
+- **A hike for a later day comes without a forecast,** which reaches about three days ahead. It says so. Closed trails
+  and daylight count on every day.
+- **Google knows the hours of seven days.** For a later half day, nobody checked them.
+- **Nothing is stored,** and nobody is reminded: the message is the plan.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
 - 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
 - From each of the 155 stations, the buttons give a hike and half a day.
+- You have planned a day out with friends on staging, for a day that isn't today.
 - A stranger gets no answer.
 - It still draws after a restart, and without its data sources.
 
@@ -68,7 +82,7 @@ A Telegram bot in Docker that draws a station:
 
 ## Never
 
-- Send you up a hill in heavy rain, or too late to be down before dark.
+- Send you up a hill in heavy rain, or too late to be down before dark. If no forecast reaches the day yet, it says so.
 - Show a place as open when nobody checked. It says so.
 - Write first, or answer strangers.
 - Keep where you are. It remembers only a chat's ideas and a person's language.

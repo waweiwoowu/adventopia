@@ -3,7 +3,7 @@ to eat after it. It names only what won't wait: when a place closes or opens, th
 
 import asyncio
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from itertools import islice
@@ -19,6 +19,8 @@ from adventopia.when import AWAY, TAIPEI, sunset
 HALF_DAY = timedelta(hours=5)
 STAY = timedelta(hours=1)  # a place must be open this long while they're out
 FIRST, LAST = time(9), time(18)  # nobody sets off earlier; and when it's later than that, it's for tomorrow
+# On a day that somebody chose, they may go at any hour. From then on a museum is still open, and a night market soon.
+AFTERNOON = time(13)
 EVENING = time(17)  # when a night market begins, and when a museum closes if nobody knows better
 SOON = time(19)  # what closes later than this can wait, unless they're still out then
 BY_DAY = {"museum", "house"}
@@ -30,6 +32,7 @@ STATIONS = 3  # that it tries, if all is closed
 CLIMBS = 0.25  # how often it's a hike, if one will do
 RIDE = timedelta(hours=1)  # on the way home, with the wait for the bus
 LONGEST = HALF_DAY - STAY - RIDE  # a hike that leaves the time for a meal
+AHEAD = timedelta(days=6)  # for how long Google says the hours: today, and the six days after it
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class Visit:
 class Trip:
     station: Station
     today: date
+    late: bool  # whether it's for the day after, since it was too late
     start: datetime
     sights: tuple[
         tuple[Place, int, Visit], ...
@@ -75,9 +79,12 @@ class Climb:
     meal: tuple[Restaurant, Visit] | None  # near its end; None if Google named none
 
 
-def setting_off(now: datetime) -> datetime:
-    """An hour from now, or tomorrow morning if that's too late for half a day."""
+def setting_off(now: datetime, chosen: date | None = None, clock: time = FIRST) -> datetime:
+    """An hour from now, or tomorrow morning if that's too late for half a day. Or at that `clock` on the later day that
+    somebody has `chosen`."""
     now = now.astimezone(TAIPEI)
+    if chosen is not None and chosen > now.date():
+        return datetime.combine(chosen, clock, TAIPEI)
     morning = datetime.combine(now.date(), FIRST, TAIPEI)
     if now + AWAY > datetime.combine(now.date(), LAST, TAIPEI):
         return morning + timedelta(days=1)
@@ -105,10 +112,13 @@ def visit(kind: str, hours: Hours | None, start: datetime, end: datetime | None 
     return None
 
 
-async def trip(stations: Iterable[Station], now: datetime, google: Google | None) -> Trip | None:
-    """A half day at the first of these stations, in this order, that has one. Without Google it still comes, and nobody
-    knows the hours. None if nothing is open at a few stations."""
-    start = setting_off(now)
+async def trip(
+    stations: Iterable[Station], now: datetime, google: Google | None, chosen: date | None = None
+) -> Trip | None:
+    """A half day at the first of these stations, in this order, that has one, on the `chosen` day if there is one.
+    Without Google it still comes, and nobody knows the hours. None if nothing is open at a few stations."""
+    start, today = setting_off(now, chosen, AFTERNOON), now.astimezone(TAIPEI).date()
+    google = google if start.date() <= today + AHEAD else None
     left = (one for one in stations if _enough([place for place, _ in _possible(one, start)]))
     for station in islice(left, STATIONS):
         walks = _possible(station, start)
@@ -117,7 +127,7 @@ async def trip(stations: Iterable[Station], now: datetime, google: Google | None
         sights, google = await _open(walks[:ASKED], start, google)
         if _enough([place for place, _, _ in sights]):
             sights.sort(key=lambda sight: sight[2].until)
-            found = Trip(station, now.astimezone(TAIPEI).date(), start, tuple(sights), None)
+            found = Trip(station, today, start.date() > (chosen or today), start, tuple(sights), None)
             if found.market or google is None:
                 return found
             return replace(found, meal=await _meal(sights[-1][0].at, start, start + HALF_DAY, google))
@@ -125,21 +135,32 @@ async def trip(stations: Iterable[Station], now: datetime, google: Google | None
 
 
 async def climb(
-    hikes: Iterable[Hike], recent: Sequence[str], now: datetime, news: News, google: Google | None
+    hikes: Iterable[Hike],
+    recent: Sequence[str],
+    now: datetime,
+    news: News,
+    google: Google | None,
+    chosen: date | None = None,
 ) -> Climb | None:
     """A half day with a hike that isn't one of the chat's recent ones, and a meal where it ends, before the last bus
-    home. None if no hike will do then."""
-    start = setting_off(now)
-    outing = draw.hike([one for one in hikes if one.time <= LONGEST], recent, now, news, start)
+    home, on the `chosen` day if there is one. None if no hike will do then."""
+    start = setting_off(now, chosen)
+    then = chosen if chosen == start.date() else None  # or it's too late by now, and the outing says so
+    outing = draw.hike([one for one in hikes if one.time <= LONGEST], recent, now, news, start, then)
     if outing is None:
         return None
-    if google is None:
+    if google is None or start.date() > now.astimezone(TAIPEI).date() + AHEAD:
         return Climb(outing, None)
     start, last = max(start, outing.window.first), outing.hike.end.last
     down, end = start + outing.hike.time, start + HALF_DAY
     if last is not None:
         end = min(end, datetime.combine(start.date(), last, TAIPEI))
     return Climb(outing, await _meal(outing.hike.end.at, down, end, google))
+
+
+def only(station: Station, ids: Collection[str]) -> Station:
+    """The station with only these of its places, for the same half day on another day."""
+    return replace(station, walks=tuple(walk for walk in station.walks if walk[0].id in ids))
 
 
 def has_one(station: Station) -> bool:

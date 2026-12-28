@@ -12,8 +12,9 @@ from adventopia.google import Google, Hours, Restaurant, Silent
 from adventopia.hikes import load as load_hikes
 from adventopia.metro import Ride, Way
 from adventopia.outside import News
-from adventopia.places import NIGHT_MARKET, Place, Station, load
+from adventopia.places import KINDS, NIGHT_MARKET, Place, Station, load
 from adventopia.trip import (
+    AHEAD,
     ASKED,
     BY_LIGHT,
     HALF_DAY,
@@ -23,6 +24,7 @@ from adventopia.trip import (
     Trip,
     climb,
     has_one,
+    only,
     setting_off,
     trip,
     visit,
@@ -292,6 +294,56 @@ def test_once_the_rain_is_over_the_half_day_begins_later() -> None:
     assert found is not None and found.outing.window.first == clock(15) and found.meal is not None
 
 
+# ---- On a day that somebody chose ----
+
+
+def later(ahead: int) -> Any:
+    return MONDAY.date() + timedelta(days=ahead)
+
+
+def test_when_they_set_off_on_the_chosen_day() -> None:
+    assert setting_off(clock(9), later(0)) == clock(10) and setting_off(clock(20), later(0)) == clock(9, day=3)
+    assert setting_off(clock(20), later(5)) == clock(9, day=7)
+
+
+def test_a_half_day_keeps_its_places_on_the_chosen_day() -> None:
+    """Whatever they are, since nobody says at what hour of that day they go."""
+    station = Station("雙連", "Shuanglian", ("R12",), tuple((place(kind, kind, 3), 5) for kind in KINDS))
+    for one in KINDS:
+        for other in KINDS - {one}:
+            found = asyncio.run(trip([only(station, [one, other])], clock(20), None, later(5)))
+            assert found is not None and {place.id for place, _, _ in found.sights} == {one, other}
+            assert (found.start.date(), found.late, found.googled) == (later(5), False, False)
+    assert asyncio.run(trip([only(station, ["gone since then"])], clock(9), None, later(5))) is None
+
+
+def test_it_is_for_tomorrow_if_it_is_too_late_on_the_chosen_day() -> None:
+    for chosen in (None, later(0)):
+        found = asyncio.run(trip(ALL.values(), clock(20), None, chosen))
+        assert found is not None and found.late and found.start.date() == later(1)
+        hill = asyncio.run(climb([HIKES["hushan"]], (), clock(20), FINE, None, chosen))
+        assert hill is not None and hill.outing.skipped == (DARK,) and hill.outing.window.day == later(1)
+
+
+def test_google_is_asked_only_for_the_days_that_it_knows() -> None:
+    always, noodles = ((clock(0), clock(0, day=20)),), Restaurant("麵", "麵店", "x", LINK, ((clock(0), clock(0, 30)),))
+    station = Station("雙連", "Shuanglian", ("R12",), ((place("0", "temple"), 1), (place("1", "street"), 2)))
+    for ahead in (AHEAD.days, AHEAD.days + 1):
+        google = Fake(always, [noodles])
+        found = asyncio.run(trip([station], MONDAY, google, later(ahead)))
+        hill = asyncio.run(climb([HIKES["hushan"]], (), MONDAY, FINE, google, later(ahead)))
+        assert found is not None and hill is not None and hill.outing.window.day == later(ahead)
+        assert (google.asked > 0) == found.googled == (ahead == AHEAD.days)
+
+
+def test_a_half_day_with_a_hike_on_the_chosen_day() -> None:
+    rainy = News(forecast(rain=range(24, 48, 3)), (), (), (), (), ())
+    for ahead, does in ((0, True), (1, False), (2, True), (40, True)):
+        found = asyncio.run(climb([HIKES["hushan"]], (), MONDAY, rainy, None, later(ahead)))
+        assert (found is not None) == does, ahead
+        assert found is None or (found.outing.chosen and found.outing.window.day == later(ahead))
+
+
 # ---- What it says ----
 
 
@@ -344,6 +396,18 @@ def test_a_half_day_in_english_for_tomorrow_without_google() -> None:
         "In any order: what closes first is at the top.",
         "Opening hours aren't checked: look at Google Maps before you go.",
     ]
+
+
+def test_a_half_day_on_the_chosen_day_in_words() -> None:
+    station = Station("雙連", "Shuanglian", ("R12",), ((place("0", "museum"), 1), (place("1", "street"), 2)))
+    for ahead, chinese, english in (
+        (0, "📅 今天 11/2（一）", "📅 Today, Monday 2 November"),
+        (1, "📅 明天 11/3（二）", "📅 Tomorrow, Tuesday 3 November"),
+        (61, "📅 1/2（六）", "📅 Saturday 2 January"),
+    ):
+        found = asyncio.run(trip([station], MONDAY, None, later(ahead)))
+        assert found is not None
+        assert chinese in bare(texts.trip(found, "zh")) and english in bare(texts.trip(found, "en"))
 
 
 def test_a_half_day_near_the_station_that_somebody_chose() -> None:

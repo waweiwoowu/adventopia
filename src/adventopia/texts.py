@@ -36,6 +36,15 @@ SAYS = {
         "nearest_trip": "🧭 最近的半日遊",
         "further_trip": "🧭 再遠一點",
         "hike_here": "⛰️ 爬山",
+        "plan": "📅 排日期",
+        "which_day": "📅 {}，哪一天去？",
+        "which_day_at_all": "📅 哪一天去？",
+        "not_that_day": "📅 {day}不適合{what}：{why}。換哪一天？",
+        "other_day": "🗓 選別天",
+        "weekdays": "一二三四五六日",
+        "first_of": "{month}/1",
+        "earlier": "⬅️ 往前",
+        "later_days": "往後 ➡️",
         "nearest_hike": "⛰️ 最近的山",
         "further_hike": "⛰️ 再遠一點",
         "from": "🚇 從{station}：{ride}",
@@ -53,7 +62,8 @@ SAYS = {
         "也算好最晚幾點起登，天黑前下得了山。\n"
         "🧭 半日遊：一站裡的一兩個景點，加上吃的，不排時間，只說幾點關門、幾點日落。有時是一座山，下山再吃。\n"
         "🚇 也可以自己選一站，排那裡的山或半日遊。那裡沒有的話，就找最近的。私訊時直接打站名，例如 頂溪。"
-        "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n\n"
+        "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n"
+        "📅 不是今天要去？按「排日期」選一天，我就照那天排。天氣預報只到大約三天後，更遠的日子出發前要再看一次。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/lang switch to English\n\n"
         "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山，還有你選的語言。",
         "sources": "資料來源：",
@@ -70,6 +80,7 @@ SAYS = {
         "retry": "⛰️ 再試一次",
         "no_forecast": "現在讀不到氣象署的預報，不知道會不會下大雨，所以先不抽山。",
         "no_hike": "到後天都沒有合適的山：可能有雷雨或大雨，或步道剛有公告。",
+        "no_hike_then": "📅 {}沒有合適的山：可能有雷雨或大雨、來不及在天黑前下山，或步道剛有公告。",
         "today": "📅 <b>{day}</b>",
         "later": "📅 {why}，所以排在<b>{day}</b>",
         "on_today": "今天{}",
@@ -93,7 +104,10 @@ SAYS = {
         "before_warning": "{down} 前下山：之後有氣象署的警特報",
         "rain": "🌧 降雨機率 {}",
         "look_again": '（<a href="{}">預報</a>會變，當天再看一次）',
+        "far": '🌧 那天還太遠，我沒有預報，出發前一兩天請再看<a href="{}">天氣</a>。',
+        "far_in_part": '（之後還沒有預報，出發前請再看<a href="{}">天氣</a>）',
         "wet": "☔ 到後天都很可能下雨（沒有雷雨，也沒有大雨特報）。要去就帶雨具，石階和木棧道會滑。",
+        "wet_then": "☔ 那天很可能下雨（沒有雷雨，也沒有大雨特報）。要去就帶雨具，石階和木棧道會滑。",
         "go": "去：{}",
         "walk": "走：{}",
         "back": "回：{}",
@@ -155,6 +169,15 @@ SAYS = {
         "nearest_trip": "🧭 Nearest half day",
         "further_trip": "🧭 A bit farther",
         "hike_here": "⛰️ Hike here",
+        "plan": "📅 Plan a day",
+        "which_day": "📅 {}: which day?",
+        "which_day_at_all": "📅 Which day?",
+        "not_that_day": "📅 {day} won't do for {what}: {why}. Which other day?",
+        "other_day": "🗓 Another day",
+        "weekdays": "Mo Tu We Th Fr Sa Su",
+        "first_of": "1 {name}",
+        "earlier": "⬅️ Earlier",
+        "later_days": "Later ➡️",
         "nearest_hike": "⛰️ Nearest hike",
         "further_hike": "⛰️ A bit farther",
         "from": "🚇 From {station}: {ride}",
@@ -173,7 +196,9 @@ SAYS = {
         "🧭 Half a day out is one or two places at a station and something to eat, without a timetable: I only say "
         "what closes when, and when the sun sets. Sometimes it's a hike, and a meal after it.\n"
         "🚇 Or choose a station yourself, for a hike or half a day there. If it has none, I look for the nearest. In a "
-        "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n\n"
+        "private chat just send its name, such as Dingxi. In a group, send /mrt Dingxi, or reply to me.\n"
+        "📅 Not for today? Tap “Plan a day” and choose one, and I plan for that day. The forecast reaches only about "
+        "three days ahead, so for a later one look at the weather again before you go.\n\n"
         "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, and "
         "the language you chose.",
@@ -193,6 +218,8 @@ SAYS = {
         "no hike.",
         "no_hike": "No hike will do until the day after tomorrow: there may be thunder or heavy rain, or its trails "
         "have a new notice.",
+        "no_hike_then": "📅 {}: no hike will do. There may be thunder or heavy rain, it may be too late to be down "
+        "before dark, or its trails have a new notice.",
         "today": "📅 <b>{day}</b>",
         "later": "📅 {why}, so it's for <b>{day}</b>",
         "on_today": "{} today",
@@ -216,8 +243,13 @@ SAYS = {
         "before_warning": "by {down}: after that, there's a weather warning",
         "rain": "🌧 Chance of rain {}",
         "look_again": ' (<a href="{}">look again</a> that day)',
+        "far": "🌧 That's too far ahead for my forecast: a day or two before, look at "
+        '<a href="{}">the weather</a> again.',
+        "far_in_part": ' (no forecast yet for after that: look at <a href="{}">the weather</a> again before you go)',
         "wet": "☔ Rain is likely until the day after tomorrow (no thunder, and no heavy rain warning). If you go, "
         "take rain gear: steps and boardwalks get slippery.",
+        "wet_then": "☔ Rain is likely that day (no thunder, and no heavy rain warning). If you go, take rain gear: "
+        "steps and boardwalks get slippery.",
         "go": "Go: {}",
         "walk": "Walk: {}",
         "back": "Back: {}",
@@ -279,8 +311,8 @@ def language(code: str | None) -> str:
     return CHINESE if not code or code.startswith("zh") else ENGLISH
 
 
-def station(station: Station, walks: list[tuple[Place, int]], language: str) -> str:
-    """A station with some of its places, in Telegram's HTML."""
+def station(station: Station, walks: list[tuple[Place, int]], language: str, day: str = "") -> str:
+    """A station with some of its places, in Telegram's HTML, and the day that somebody chose, in words."""
     says, lines = SAYS[language], _lines(station, language)
     places = []
     for place, minutes in walks:
@@ -289,7 +321,40 @@ def station(station: Station, walks: list[tuple[Place, int]], language: str) -> 
         places.append(f"{moon}{name} · {says['minutes'].format(minutes)}")
     title = f"🚇 <b>{_named(station, language)}</b>"
     about = [places, [f"<i>{says['unchecked']}</i>"]] if places else [[says["nothing"]]]
-    return _message([title, *lines], *about)
+    return _message([title, *lines], *([[says["today"].format(day=first_up(day))]] if day else []), *about)
+
+
+def which_day(what: Station | Hike | None, language: str) -> str:
+    """The question for the day of an idea. It has no name if chance still has to find it."""
+    says = SAYS[language]
+    return says["which_day_at_all"] if what is None else says["which_day"].format(f"<b>{_named(what, language)}</b>")
+
+
+def not_that_day(what: Station | Hike, day: date, today: date, why: str, language: str) -> str:
+    """The same question, once the day that somebody chose won't do."""
+    says = SAYS[language]
+    return says["not_that_day"].format(
+        day=first_up(the_day(day, today, language)),
+        what=f"<b>{_named(what, language)}</b>",
+        why=says[f"not_{why}"],
+    )
+
+
+def no_hike_then(day: date, today: date, language: str) -> str:
+    return SAYS[language]["no_hike_then"].format(first_up(the_day(day, today, language)))
+
+
+def weekdays(language: str) -> list[str]:
+    """What stands above the calendar, from Monday on."""
+    says = SAYS[language]["weekdays"]
+    return says.split() if " " in says else list(says)
+
+
+def in_the_calendar(day: date, language: str) -> str:
+    """Its number, and on the first of a month also which month begins."""
+    if day.day > 1:
+        return f"{day.day}"
+    return SAYS[language]["first_of"].format(month=day.month, name=f"{day:%b}")
 
 
 def stations(line: str, language: str) -> str:
@@ -326,7 +391,7 @@ def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | N
     elif not trip.market:
         ideas.append((datetime.max, f"🍜 {_link(food(trip.station, language), says['eat'])}"))
 
-    day = _day(trip.start.date(), trip.today, language)
+    day = the_day(trip.start.date(), trip.today, language)
     title = says["half_day"].format(f"<b>{_named(trip.station, language)}</b>")
     what = [f"🧭 {title}", *_lines(trip.station, language)]
     if way is not None and way.ride.stops:
@@ -335,11 +400,7 @@ def trip(trip: Trip, language: str, way: Way | None = None, instead: Station | N
         what.append(_instead(instead, "now", language))
     return _message(
         what,
-        [
-            says["today"].format(day=day)
-            if trip.start.date() == trip.today
-            else says["later"].format(why=says["too_late"], day=day)
-        ],
+        [says["later"].format(why=says["too_late"], day=day) if trip.late else says["today"].format(day=first_up(day))],
         [idea for _, idea in ideas],
         [says["loose"], f"<i>{says['googled' if trip.googled else 'unchecked']}</i>"],
     )
@@ -379,21 +440,20 @@ def _hike(outing: Outing, language: str, way: Way | None = None) -> list[list[st
     chinese = language == CHINESE
 
     chances = " · ".join(f"{start:%H}–{end:%H} {chance}%" for start, end, chance in window.rain)
+    day = the_day(window.day, outing.today, language)
+    office = FORECAST.format("C" if chinese else "E", COUNTIES[hike.cities[0]])
+    again = "" if window.day == outing.today else says["look_again" if window.known else "far_in_part"]
+    rain = f"{says['rain'].format(chances)}{again.format(office)}" if chances else says["far"].format(office)
     when = [
-        says["later" if outing.skipped else "today"].format(
-            why=_why(outing.skipped, language), day=_day(window.day, outing.today, language)
-        ),
+        says["later"].format(why=_why(outing.skipped, language), day=day)
+        if outing.skipped
+        else says["today"].format(day=first_up(day)),
         says["between" if window.waits else "by"].format(first=f"{window.first:%H:%M}", last=f"{window.last:%H:%M}")
         + says[f"before_{window.before}"].format(sunset=f"{window.sunset:%H:%M}", down=f"{window.down:%H:%M}"),
-        says["rain"].format(chances)
-        + (
-            says["look_again"].format(FORECAST.format("C" if chinese else "E", COUNTIES[hike.cities[0]]))
-            if outing.skipped
-            else ""
-        ),
+        rain,
     ]
     if outing.wet:
-        when.append(says["wet"])
+        when.append(says["wet_then" if outing.chosen else "wet"])
     for name in dict.fromkeys(alert.name for alert in outing.alerts):  # both cities can have it
         words = name if chinese else f"{ALERTS.get(name, '')} {name}".strip()
         when.append(says["alert"].format(_safe(words)))
@@ -553,11 +613,17 @@ def _ride(end: End, language: str, there: bool, way: Way | None = None) -> str:
     return " · ".join([ride, says["every"].format(end.every), *last])
 
 
-def _day(day: date, today: date, language: str) -> str:
+def the_day(day: date, today: date, language: str) -> str:
+    """With its weekday, and what one calls it if it's soon."""
     ahead = (day - today).days
     if language == CHINESE:
-        return f"{('今天', '明天', '後天')[ahead]} {day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
-    return f"{('Today, ', 'tomorrow, ', '')[ahead]}{day:%A} {day.day} {day:%B}"
+        soon = ("今天 ", "明天 ", "後天 ")[ahead] if ahead < 3 else ""
+        return f"{soon}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
+    return f"{('Today, ', 'tomorrow, ')[ahead] if ahead < 2 else ''}{day:%A} {day.day} {day:%B}"
+
+
+def first_up(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 def _why(skipped: Sequence[str], language: str) -> str:
@@ -569,7 +635,7 @@ def _why(skipped: Sequence[str], language: str) -> str:
     else:
         days = ("on_today", "on_tomorrow")[: len(reasons)]
         why = says["and"].join(says[day].format(why) for day, why in zip(days, reasons, strict=True))
-    return why[:1].upper() + why[1:]
+    return first_up(why)
 
 
 def _time(minutes: int, chinese: bool) -> str:
