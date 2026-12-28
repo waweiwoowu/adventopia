@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
+from adventopia.plan import WAITS
 from adventopia.store import Store
 
 NEW_YEAR, LATER = date(2027, 1, 1), date(2027, 1, 10)
@@ -85,13 +86,41 @@ def test_a_plan_can_be_cancelled_and_come_back_and_its_number_never_means_anothe
     assert store.plan(7, "i:hushan", NEW_YEAR) > other  # also when none is left, and after a restart
 
 
-def test_a_plan_is_forgotten_once_its_day_is_over(tmp_path: Path) -> None:
+def test_a_plan_waits_for_an_answer_once_its_day_is_over_and_then_its_forgotten(tmp_path: Path) -> None:
     store = Store(tmp_path / "db")
     store.plan(7, "i:hushan", NEW_YEAR)
     store.plan(8, "i:hushan", NEW_YEAR)
-    assert len(store.plans(7, NEW_YEAR)) == 1  # it's still that day
-    assert store.plans(7, NEW_YEAR + timedelta(days=1)) == {}
+    assert len(store.plans(7, NEW_YEAR + timedelta(days=WAITS))) == 1
+    assert store.plans(7, NEW_YEAR + timedelta(days=WAITS + 1)) == {}
     assert store.plans(8, NEW_YEAR) == {}  # also those of a chat that didn't ask
+
+
+def test_what_a_chat_has_done_is_kept_for_good(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    one, other = store.plan(7, "i:hushan", NEW_YEAR), store.plan(7, "o:R28:7:0", LATER)
+    store.went(8, one)  # which is another chat
+    assert store.done(8) == store.done(7) == {} and len(store.plans(7, NEW_YEAR)) == 2
+    for _ in range(2):  # tapped twice
+        store.went(7, one)
+    assert store.plans(7, NEW_YEAR) == {other: ("o:R28:7:0", LATER)}
+    store.went(7, other)
+    store.plans(7, NEW_YEAR + timedelta(days=9999))
+    store.close()
+    store = Store(tmp_path / "db")
+    assert list(store.done(7).items()) == [(other, ("o:R28:7:0", LATER)), (one, ("i:hushan", NEW_YEAR))]
+    assert store.plan(7, "i:hushan", LATER) > other  # its number still never means another
+
+
+def test_what_a_chat_has_done_can_be_a_plan_again(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    one, other = store.plan(7, "i:hushan", NEW_YEAR), store.plan(7, "o:R28:7:0", LATER)
+    store.went(7, one)
+    store.cancel(7, other)
+    for _ in range(2):  # tapped twice
+        store.bring_back(7, "i:hushan", NEW_YEAR, one)
+        store.bring_back(7, "o:R28:7:0", LATER, other)
+    assert store.plans(7, NEW_YEAR) == {one: ("i:hushan", NEW_YEAR), other: ("o:R28:7:0", LATER)}
+    assert store.done(7) == {}
 
 
 def test_the_last_list_of_each_chat(tmp_path: Path) -> None:
@@ -155,7 +184,8 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
-    ideas |= {"plans": ["number", "chat", "idea", "day"], "listed": ["chat", "message", "language"]}
+    ideas |= {table: ["number", "chat", "idea", "day"] for table in ("plans", "done")}
+    ideas["listed"] = ["chat", "message", "language"]
     ideas["sqlite_sequence"] = ["name", "seq"]  # SQLite's own, so that no number comes twice
     others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
     assert columns == {**ideas, **others, "person": ["id", "language"]}

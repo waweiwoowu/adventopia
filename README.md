@@ -108,6 +108,22 @@ plan as it is. ❌ 取消計畫 cancels it, and can be undone.
 Tap one, and it comes again, with the newest forecast and the same buttons. The list then changes with the plans. In
 a group, the plans are everyone's: each of you sees them, and can change and cancel them.
 
+From its day on, a plan also has 🏁 去過了. Once the day is over, the list asks 去了嗎？, and the plan has these buttons:
+
+```
+[ 🏁 去過了 ]  [ ❌ 沒去 ]
+[ 📅 改天再去 ]
+[ 📌 看所有計畫 ]
+```
+
+After 🏁, which can be undone, the bot says so whenever that hike or station comes up again:
+
+```
+⛰️ 忠義山
+🏁 去過了，上次是 2027/1/2
+從行天宮上山，幾乎都在樹蔭下，山頂看觀音山和淡水河。
+```
+
 `/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
 and its 🧭 and ⛰️ give half a day and a hike there. If the station has none of its own, you get the nearest, and the way
 there. This is ⛰️ 最近的山 at 頂溪:
@@ -159,9 +175,9 @@ and for a slip such as 丁溪 it offers similar names.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, its plans until their day is over, which of its own messages lists them, and each person's
-  language, and nothing else. It reminds nobody of a plan. Google gets only the names and points of the places, and the
-  points where hikes end.
+  stations and hikes, its plans, until 30 days after their day, those that you say came true, which of its own messages
+  lists the plans, and each person's language, and nothing else. It doesn't keep who planned or went. It reminds nobody
+  of a plan. Google gets only the names and points of the places, and the points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
   calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too. So do
@@ -205,9 +221,9 @@ This builds the image and starts it on a network with no way out, next to a stan
 the pages of both cities, the park and the scenic area, and Google, which writes and taps as people would. It checks
 1,000 stations, 750 hikes in fine weather and storms, a typhoon, no forecast for one city or for both, no answer from
 the park, New Taipei or Google, 500 half days, Google's free limit, every button of `/mrt`, each station by its names
-and numbers, the nearest hike and half day from each, plans for days up to 60 days ahead, buttons that are gone, four
-restarts, and that strangers get no answer, in about a minute. The first run takes longer, since it downloads what the
-image is made of.
+and numbers, the nearest hike and half day from each, plans for days up to 60 days ahead and for days that are over,
+buttons that are gone, four restarts, and that strangers get no answer, in about a minute. The first run takes longer,
+since it downloads what the image is made of.
 
 The other checks are `ruff check .`, `ruff format --check .`, `mypy` and `pytest`, each after `uv run --no-sync`.
 
