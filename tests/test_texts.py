@@ -65,29 +65,28 @@ def test_the_plans_by_day() -> None:
     tomorrow, day = date(2026, 12, 29), date(2027, 1, 2)
     those: list[tuple[str, date, Station | Hike | None]]
     those = [("s:R15:1+2", tomorrow, JIANTAN), ("i:hushan", day, hushan), ("o:R99:7:0", day, None)]
-    assert texts.plans(those, 0, None, today, "zh").split("\n\n") == [
+    assert texts.plans(those, 0, today, "zh").split("\n\n") == [
         "📌 <b>計畫</b>",
         "📅 <b>明天 12/29（二）</b>\n🧭 半日遊：劍潭",
         "📅 <b>1/2（六）</b>\n⛰️ 虎山\n❔ 資料裡已經沒有的點子",
-        "<i>點名字，我就用最新的預報再看一次。</i>",
+        "<i>點一個計畫，看最新的預報、改計畫或取消。</i>",
     ]
-    english = texts.plans(those[:1], 3, ("j:hushan", day, hushan), today, "en").split("\n\n")
-    assert english[0] == f"❌ Cancelled: ⛰️ Half a day at {hushan.english} 虎山 · Saturday 2 January"
-    assert english[2] == "📅 <b>Tomorrow, Tuesday 29 December</b>\n🧭 Half a day at Jiantan 劍潭"
-    assert english[3] == "… and 3 more, for later days."
-    assert (texts.on_a_plan("j:hushan", hushan, "zh"), texts.on_a_plan("o:R15:7:0", JIANTAN, "en")) == (
-        "⛰️ 虎山",
-        "🚇 Jiantan",
-    )
+    english = texts.plans(those[:1], 3, today, "en").split("\n\n")
+    assert english[1:3] == [
+        "📅 <b>Tomorrow, Tuesday 29 December</b>\n🧭 Half a day at Jiantan 劍潭",
+        "… and 3 more, for later days.",
+    ]
+    assert texts.plans([], 0, today, "zh").startswith("📌 還沒有計畫。")
 
 
-def test_no_plans() -> None:
-    today = date(2026, 12, 28)
-    assert texts.plans([], 0, None, today, "zh").startswith("📌 還沒有計畫。")
-    text = texts.plans([], 0, ("i:gone", today, None), today, "en")
-    assert text.startswith(
-        "❌ Cancelled: ❔ An idea that is no longer in my data · Today, Monday 28 December\n\n📌 No plans"
-    )
+def test_a_plan_on_a_button() -> None:
+    hushan, day = HIKES.hikes["hushan"], date(2027, 1, 2)
+    assert texts.on_a_plan("j:hushan", day, hushan, "zh") == "⛰️ 虎山 · 1/2"
+    assert texts.on_a_plan("o:R15:7:0", day, JIANTAN, "en") == "🚇 Jiantan · 2 Jan"
+    assert texts.on_a_plan("o:R99:7:0", day, None, "zh") == "❔ 資料裡已經沒有的點子 · 1/2"
+    assert [texts.instead_of(what, "zh") for what in (JIANTAN, None)] == ["✅ 劍潭改成這個", "✅ 原本的計畫改成這個"]
+    assert texts.instead_of(JIANTAN, "en") == "✅ This instead of Jiantan"
+    assert texts.gone(day, date(2026, 12, 28), "zh") == "❔ 資料裡已經沒有的點子\n\n📅 <b>1/2（六）</b>"
 
 
 @pytest.mark.parametrize("language", ["zh", "en"])
@@ -95,7 +94,7 @@ def test_the_longest_list_of_plans_fits_into_a_message(language: str) -> None:
     today = date(2026, 12, 28)
     longest = sorted(HIKES.hikes.values(), key=lambda hike: -len(hike.name + hike.english))[: plan.SHOWN]
     those = [(f"j:{hike.id}", today + timedelta(days=n + 1), hike) for n, hike in enumerate(longest)]
-    assert len(those) == plan.SHOWN and len(texts.plans(those, 99, those[0], today, language)) <= 4096
+    assert len(those) == plan.SHOWN and len(texts.plans(those, 99, today, language)) <= 4096
 
 
 def test_a_station_without_a_place() -> None:
@@ -114,10 +113,13 @@ def test_the_menu() -> None:
             assert len({texts.on_a_button(one, False, language) for one in stations}) == len(stations)
 
 
+TOASTS = ("no_longer", "kept", "over", "how_to_change", "changed", "changed_since", "cancelled")
+
+
 def test_both_languages_say_the_same_things_and_fit_where_telegram_shows_them() -> None:
     chinese, english = texts.SAYS["zh"], texts.SAYS["en"]
     assert chinese.keys() == english.keys()
-    told = [says[what] for says in texts.SAYS.values() for what in ("no_longer", "kept", "over")]
+    told = [says[what] for says in texts.SAYS.values() for what in TOASTS]
     assert all(len(text) <= 200 for text in told)  # for whoever tapped
 
 

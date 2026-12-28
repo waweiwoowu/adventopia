@@ -69,7 +69,7 @@ what won't wait:
 ```
 
 📅 排日期 is for another day. It asks whether you go today, or tomorrow if it's too late, and has a calendar for any day
-of nearly half a year. You get the same idea for that day, with its sunset, and what you tap there is for that day too:
+of nearly half a year. You get the same idea for that day, with its sunset, and it's planned:
 
 ```
 ⛰️ 忠義山
@@ -79,8 +79,13 @@ of nearly half a year. You get the same idea for that day, with its sunset, and 
 🕘 最晚 14:40 起登，天黑前下山（日落 17:15）
 🌧 那天還太遠，我沒有預報，出發前一兩天請再看天氣。
 
-[ 📌 已排好 · 看全部 ]  [ 📅 換日期 ]
+[ 🗺 看路線 ]  [ 🚇 怎麼去 ]
+[ ✏️ 改計畫 ]  [ ❌ 取消計畫 ]
 ```
+
+✏️ 改計畫 brings the buttons that look for something else, such as 🎲 再抽一座山, all for the same day. Nothing changes
+until you tap ✅ 忠義山改成這個 below something that you like better, or choose another day with 📅. ↩️ 不改了 leaves the
+plan as it is. ❌ 取消計畫 cancels it, and can be undone.
 
 `/plans` lists what this chat has planned, by day:
 
@@ -93,15 +98,14 @@ of nearly half a year. You get the same idea for that day, with its sunset, and 
 📅 1/2（六）
 ⛰️ 忠義山
 
-點名字，我就用最新的預報再看一次。
+點一個計畫，看最新的預報、改計畫或取消。
 
-[ 🧭 淡水 ]  [ ❌ 取消 ]
-[ ⛰️ 忠義山 ]  [ ❌ 取消 ]
+[ 🧭 淡水 · 12/29 ]
+[ ⛰️ 忠義山 · 1/2 ]
 ```
 
-A name brings the idea again, with the newest forecast. ❌ 取消 takes it out, and ↩️ 復原 puts it back. What you choose a
-day for is in the list at once. What 🎲 then draws for that day gets in with 📌 加入計畫. In a group, the plans are
-everyone's: each of you sees them, and can cancel them.
+Tap one, and it comes again, with the newest forecast and the same two buttons. The list then changes with the plans. In
+a group, the plans are everyone's: each of you sees them, and can change and cancel them.
 
 `/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
 and its 🧭 and ⛰️ give half a day and a hike there. If the station has none of its own, you get the nearest, and the way
@@ -154,8 +158,9 @@ and for a slip such as 丁溪 it offers similar names.
 - **No repeats:** a draw doesn't give a chat any of its last 20 stations again, nor any of its last 10 hikes.
 - **繁體中文 or English,** for each person: `/lang` changes it. The names link to Google Maps.
 - **Private:** it answers only the people and groups on its list, and never writes first. It remembers each chat's last
-  stations and hikes, its plans until their day is over, and each person's language, and nothing else. It reminds nobody
-  of a plan. Google gets only the names and points of the places, and the points where hikes end.
+  stations and hikes, its plans until their day is over, which of its own messages lists them, and each person's
+  language, and nothing else. It reminds nobody of a plan. Google gets only the names and points of the places, and the
+  points where hikes end.
 - **Honest:** nobody checked the opening hours of a station's places, or whether a trail is open, and every draw says
   so. It leaves out the hikes that a notice of Taipei named in the last two weeks, and those that New Taipei's list
   calls closed. Five hikes are partly in Yangmingshan National Park, and for them the park's notices count too. So do

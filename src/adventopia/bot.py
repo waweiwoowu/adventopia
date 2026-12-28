@@ -3,7 +3,6 @@
 import contextlib
 import logging
 import random
-import re
 import time
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -21,7 +20,7 @@ from telegram import (
     User,
 )
 from telegram.constants import ChatType, ParseMode
-from telegram.error import BadRequest, NetworkError
+from telegram.error import BadRequest, NetworkError, TelegramError
 from telegram.ext import (
     Application,
     ApplicationHandlerStop,
@@ -43,6 +42,7 @@ from adventopia.metro import Metro
 from adventopia.names import Names
 from adventopia.outside import News, Outside
 from adventopia.places import LINES, Places, Station
+from adventopia.plan import ANY, Then
 from adventopia.store import Store
 from adventopia.texts import CHINESE, ENGLISH, SAYS
 from adventopia.trip import Climb, Trip
@@ -113,26 +113,27 @@ class Bot:
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self._typed))
-        # Each of these can end in a day that somebody chose. And it begins with "w:" if it's an answer to the question
-        # for the day, which is then no longer needed, or with "v:" if it's from the list of plans, which stays.
+        # Each of these can end in a day that somebody chose, and the number of a plan that they are changing. And it
+        # begins with "w:" if it's an answer to the question for the day, which is then no longer needed.
         for tapped, pattern in (
             (self._draw, "d"),
             (self._hike, "(w:)?h"),
             (self._trip, "(w:)?t"),
             (self._choose, "m"),
             (self._menu, f"l(:({'|'.join(LINES)}))?"),
-            (self._page, r"([wv]:)?o:\w+:\d+:\d+"),
+            (self._page, r"(w:)?o:\w+:\d+:\d+"),
             (self._nearest_hike, r"(w:)?h:\w+:\d+"),
             (self._nearest_trip, r"(w:)?t:\w+:\d+(:[\w+]+)?"),
-            (self._this_hike, r"[wv]:i:\w+"),
-            (self._this_climb, r"[wv]:j:\w+"),
-            (self._this_trip, r"[wv]:s:\w+:[\w+]+"),
+            (self._this, r"w:[ijs]:[\w:+]+"),
             (self._plans, "q"),
+            (self._open, "v"),
             (self._keep, r"k:[ijos]:[\w:+]+"),
+            (self._change, r"e:[ijos]:[\w:+]+"),
+            (self._leave_it, r"b:[ijos]:[\w:+]+"),
             (self._cancel, r"z:[ijos]:[\w:+]+"),
             (self._undo, r"r:[ijos]:[\w:+]+"),
         ):
-            app.add_handler(CallbackQueryHandler(tapped, pattern=f"^{pattern}{plan.DAY}$"))
+            app.add_handler(CallbackQueryHandler(tapped, pattern=f"^{pattern}{plan.THEN}$"))
         app.add_handler(CallbackQueryHandler(self._which_day, pattern=r"^p:"))
         app.add_handler(CallbackQueryHandler(self._calendar, pattern=r"^c:\d:"))
         app.add_handler(CallbackQueryHandler(self._nothing, pattern=r"^x$"))
@@ -154,7 +155,7 @@ class Bot:
         message, language = await self._asked(update)
         chat = message.chat.id
         station = draw.order(self.places.worth, self.store.recent(chat))[0]
-        text, buttons = self._card(chat, station, _seed(), 0, language, _day(update))
+        text, buttons = self._card(chat, station, _seed(), 0, language, _then(update))
         await message.reply_text(text, reply_markup=buttons)
         self.store.drew(chat, station.key)
 
@@ -164,7 +165,7 @@ class Bot:
             await self._named(update, " ".join(context.args))
             return
         message, language = await self._asked(update)
-        text, buttons = _lines(language, _day(update))
+        text, buttons = _lines(language, _then(update))
         await message.reply_text(text, reply_markup=buttons)
 
     async def _typed(self, update: Update, context: Context) -> None:
@@ -196,17 +197,19 @@ class Bot:
     async def _menu(self, update: Update, context: Context) -> None:
         """The stations of a line, or the lines again, in the same message."""
         message, language = await self._asked(update)
-        line, day = "".join(_tapped(update)), _day(update)
-        await _edit(message, *(self._stations(line, language, day) if line else _lines(language, day)))
+        line, then = "".join(_tapped(update)), _then(update)
+        await _edit(message, *(self._stations(line, language, then) if line else _lines(language, then)))
 
     async def _page(self, update: Update, context: Context) -> None:
         """The station that somebody chose, or its next places, in the same message."""
         message, language = await self._asked(update)
-        (key, seed, number), day = _tapped(update), _day(update)
+        (key, seed, number), then = _tapped(update), _then(update)
         if (station := self.places.stations.get(key)) is not None:  # or else it's gone since that message
-            self._chosen(update, message, f"o:{key}:{seed}:{number}", day)
-            card = self._card(message.chat.id, station, int(seed), int(number), language, day)
-            await _in_place(update, message, *card)
+            then = self._chosen(update, message, f"o:{key}:{seed}:{number}", then)
+            card = self._card(message.chat.id, station, int(seed), int(number), language, then)
+            await _edit(message, *card)
+            if _chose(update):
+                await self._relist(message.chat.id, context)
 
     async def _no_longer(self, update: Update, context: Context) -> None:
         """A button that only old messages have: 🚫 不適合我們, and those that came after it."""
@@ -222,82 +225,104 @@ class Bot:
     async def _hike(self, update: Update, context: Context) -> None:
         message, language = await self._asked(update)
         recent, news = self.store.recent_hikes(message.chat.id), await self.outside.news()
-        now, day = datetime.now(TAIPEI), _day(update)
-        outing = draw.hike(self.hikes.hikes.values(), recent, now, news, chosen=day)
+        now, then = datetime.now(TAIPEI), _then(update)
+        outing = draw.hike(self.hikes.hikes.values(), recent, now, news, chosen=then.day)
         if outing is None:
-            await self._no_hike(message, news, language, "h", day)
+            await self._no_hike(message, news, language, "h", then)
         else:
-            await self._send_drawn_hike(message, outing, language, day)
-        await _answered(update)
+            await self._send(message, outing, _idea_of(outing), then, language)
+        await self._answered(update, context)
 
-    async def _this_hike(self, update: Update, context: Context) -> None:
-        """The hike on the day that somebody chose for it, or why not."""
+    async def _this(self, update: Update, context: Context) -> None:
+        """The same hike or half day on the day that somebody chose for it, or why not."""
         message, language = await self._asked(update)
-        [id], day = _tapped(update), _day(update) or _today()
-        if (hike := self.hikes.hikes.get(id)) is None:
+        idea, (day, number) = _idea(update), _then(update)
+        found = await self._find(idea, day := day or _today())
+        if found is None:
+            return  # it's gone since that message
+        if isinstance(found, str):
+            await _edit(message, *self._not_that_day(idea, Then(day, number), found, language))
             return
-        news, now = await self.outside.news(), datetime.now(TAIPEI)
-        if (outing := draw.hike([hike], (), now, news, chosen=day)) is None:
-            another = _button(SAYS[language]["again_hike"], plan.on("h", day))
-            why = draw.why_not(hike, now, news, day)
-            await self._not_that_day(update, message, f"i:{id}", day, why, language, another)
-            return
-        self._chosen(update, message, f"i:{id}", day)
-        await self._send_drawn_hike(message, outing, language, day)
-        await _answered(update)
+        idea, then = _idea_of(found), Then(_day_of(found), number)  # Google may call one of the places closed now
+        await self._send(message, found, idea, self._chosen(update, message, idea, then), language)
+        await self._answered(update, context)
 
-    async def _send_drawn_hike(self, message: Message, outing: Outing, language: str, day: date | None) -> None:
-        again = _button(SAYS[language]["again_hike"], plan.on("h", day))
-        dates = self._dates(message.chat.id, f"i:{outing.hike.id}", day, language)
-        await self._send_hike(message, outing.hike, texts.hike(outing, language), language, again, dates)
+    async def _find(self, idea: str, day: date) -> Outing | Trip | Climb | str | None:
+        """The hike or the half day on that day, or why it won't do then. None if it's gone from the data."""
+        kind, key, *ids = idea.split(":")
+        if kind == "s":
+            if (station := self.places.stations.get(key)) is None:
+                return None
+            here = trip.only(station, ids[0].split("+"))
+            return await trip.trip([here], datetime.now(TAIPEI), self.google, day) or "now"
+        if (hike := self.hikes.hikes.get(key)) is None:
+            return None
+        news, now = await self.outside.news(), datetime.now(TAIPEI)
+        if kind == "i":
+            return draw.hike([hike], (), now, news, chosen=day) or draw.why_not(hike, now, news, day)
+        climb = await trip.climb([hike], (), now, news, self.google, day)
+        return climb or draw.why_not(hike, now, news, day, dry=True)
 
     async def _nearest_hike(self, update: Update, context: Context) -> None:
         """The nearest hike to the station that somebody chose, or the next nearest from a number on. After the farthest
         it begins again."""
         message, language = await self._asked(update)
-        (key, number), day = _tapped(update), _day(update)
+        (key, number), then = _tapped(update), _then(update)
         if (station := self.places.stations.get(key)) is None:
             return
         news, now = await self.outside.news(), datetime.now(TAIPEI)
         near = _from(int(number), self.metro.nearest_hikes(station, self.hikes.hikes.values()))
-        if (outing := draw.first_hike([hike for hike, _ in near], now, news, day)) is None:
-            await self._no_hike(message, news, language, f"h:{key}:{number}", day)
+        if (outing := draw.first_hike([hike for hike, _ in near], now, news, then.day)) is None:
+            await self._no_hike(message, news, language, f"h:{key}:{number}", then)
         else:
-            found = [hike for hike, _ in near].index(outing.hike)
+            found, idea = [hike for hike, _ in near].index(outing.hike), _idea_of(outing)
             first, way = near[0][0], near[found][1]
-            text = texts.hike(outing, language, way, (first, draw.why_not(first, now, news, day)) if found else None)
+            why = (first, draw.why_not(first, now, news, then.day)) if found else None
             this, next_ = (f"h:{key}:{(int(number) + found + more) % len(near)}" for more in (0, 1))
-            further = _button(SAYS[language]["further_hike"], plan.on(next_, day))
+            further = _button(SAYS[language]["further_hike"], plan.on(next_, then))
             if not found:  # or else it isn't the one that somebody chose the day for
-                self._chosen(update, message, f"i:{first.id}", day)
-            dates = self._dates(message.chat.id, f"i:{outing.hike.id}", day, language, this)
-            await self._send_hike(message, outing.hike, text, language, further, dates)
-        await _answered(update)
+                then = self._chosen(update, message, idea, then)
+            text = texts.hike(outing, language, way, why)
+            await self._send(message, outing, idea, then, language, text, further, this)
+        await self._answered(update, context)
 
-    async def _no_hike(self, message: Message, news: News, language: str, retry: str, day: date | None) -> None:
+    async def _no_hike(self, message: Message, news: News, language: str, retry: str, then: Then) -> None:
         says, now = SAYS[language], datetime.now(TAIPEI)
-        if draw.unread(news, now, day):
+        if draw.unread(news, now, then.day):
             text = says["no_forecast"]
         else:
-            text = says["no_hike"] if day is None else texts.no_hike_then(day, now.date(), language)
+            text = says["no_hike"] if then.day is None else texts.no_hike_then(then.day, now.date(), language)
         instead = [
-            [_button(says["retry"], plan.on(retry, day)), _button(says["first"], plan.on("d", day))],
-            [_plan(retry, language)],
+            [_button(says["retry"], plan.on(retry, then)), _button(says["first"], plan.on("d", then))],
+            [_button(says["plan"], plan.on(f"p:{retry}", Then(None, then.number)))],
         ]
         await message.reply_text(text, reply_markup=InlineKeyboardMarkup(instead))
 
-    async def _send_hike(
+    async def _send(
         self,
         message: Message,
-        hike: Hike,
-        text: str,
+        found: Outing | Trip | Climb,
+        idea: str,
+        then: Then,
         language: str,
-        again: InlineKeyboardButton,
-        dates: list[InlineKeyboardButton],
+        text: str = "",
+        further: InlineKeyboardButton | None = None,
+        ask: str = "",
     ) -> None:
+        """A hike or half a day, with the buttons for the idea. `text` is its own unless it's near a station that
+        somebody chose: then `further` brings the next nearest, and 📅 asks for `ask`."""
+        buttons = self._buttons(message.chat.id, idea, then, language, further, ask)
+        if isinstance(found, Trip):
+            await message.reply_text(text or texts.trip(found, language), reply_markup=buttons)
+            self.store.drew(message.chat.id, found.station.key)
+        elif isinstance(found, Climb):
+            await self._send_hike(message, found.outing.hike, texts.climb(found, language), buttons)
+        else:
+            await self._send_hike(message, found.hike, text or texts.hike(found, language), buttons)
+
+    async def _send_hike(self, message: Message, hike: Hike, text: str, buttons: InlineKeyboardMarkup) -> None:
         """The hike under its map, or after it if the text is too long for that. If the map doesn't get through, such as
         in a group that forbids pictures, the text comes alone."""
-        buttons = _hike_buttons(hike, language, again, dates)
         self.store.drew_hike(message.chat.id, hike.id)  # first, since it can arrive without an answer from Telegram
         under = texts.fits_under_a_picture(text)
         try:
@@ -327,219 +352,313 @@ class Bot:
         self.store.sent(picture, sent.photo[-1].file_id)
 
     async def _trip(self, update: Update, context: Context) -> None:
-        (message, language), day = await self._asked(update), _day(update)
-        if random.random() >= trip.CLIMBS or not await self._climb(message, language, day):
+        (message, language), then = await self._asked(update), _then(update)
+        found: Trip | Climb | None = None
+        if random.random() < trip.CLIMBS:
+            news, recent = await self.outside.news(), self.store.recent_hikes(message.chat.id)
+            hikes, now = self.hikes.hikes.values(), datetime.now(TAIPEI)
+            found = await trip.climb(hikes, recent, now, news, self.google, then.day)
+        if found is None:
             stations = draw.order(self.places.worth, self.store.recent(message.chat.id))
-            if (found := await trip.trip(stations, datetime.now(TAIPEI), self.google, day)) is None:
-                await _no_trip(message, language, "t", day)
-            else:
-                await self._send_drawn_trip(message, found, language, day)
-        await _answered(update)
-
-    async def _this_trip(self, update: Update, context: Context) -> None:
-        """The half day with the same places on the day that somebody chose for it, or why not."""
-        message, language = await self._asked(update)
-        (key, ids), day = _tapped(update), _day(update) or _today()
-        if (station := self.places.stations.get(key)) is None:
-            return
-        here = trip.only(station, ids.split("+"))
-        if (found := await trip.trip([here], datetime.now(TAIPEI), self.google, day)) is None:
-            another = _button(SAYS[language]["again_trip"], plan.on("t", day))
-            await self._not_that_day(update, message, f"s:{key}:{ids}", day, "now", language, another)
-            return
-        self._chosen(update, message, f"s:{key}:{_sights(found)}", found.start.date())
-        await self._send_drawn_trip(message, found, language, day)
-        await _answered(update)
-
-    async def _send_drawn_trip(self, message: Message, found: Trip, language: str, day: date | None) -> None:
-        day = day and found.start.date()  # it can be too late for the chosen one
-        again = _button(SAYS[language]["again_trip"], plan.on("t", day))
-        dates = self._dates(message.chat.id, f"s:{found.station.key}:{_sights(found)}", day, language)
-        await self._send_trip(message, found, texts.trip(found, language), language, again, dates)
+            found = await trip.trip(stations, datetime.now(TAIPEI), self.google, then.day)
+        if found is None:
+            await _no_trip(message, language, "t", then)
+        else:
+            then = then._replace(day=then.day and _day_of(found))  # it can be too late for the chosen one
+            await self._send(message, found, _idea_of(found), then, language)
+        await self._answered(update, context)
 
     async def _nearest_trip(self, update: Update, context: Context) -> None:
         """Half a day at the station that somebody chose or at the nearest that has one, or from a number on at the next
         nearest. After the farthest it begins again. For another day, the first one keeps its places."""
         message, language = await self._asked(update)
-        (key, number, *ids), day = _tapped(update), _day(update)
+        (key, number, *ids), then = _tapped(update), _then(update)
         if (station := self.places.stations.get(key)) is None:
             return
         near = _from(int(number), self.metro.nearest(station, filter(trip.has_one, self.places.stations.values())))
         stations = [one for one, _ in near]
         if ids:
             stations[0] = trip.only(stations[0], ids[0].split("+"))
-        if (found := await trip.trip(stations, datetime.now(TAIPEI), self.google, day)) is None:
-            await _no_trip(message, language, f"t:{key}:{(int(number) + 1) % len(near)}", day)
+        if (found := await trip.trip(stations, datetime.now(TAIPEI), self.google, then.day)) is None:
+            await _no_trip(message, language, f"t:{key}:{(int(number) + 1) % len(near)}", then)
         else:
-            place, day = stations.index(found.station), day and found.start.date()
+            place, idea = stations.index(found.station), _idea_of(found)
+            then = then._replace(day=then.day and _day_of(found))
             text = texts.trip(found, language, near[place][1], near[0][0] if place else None)
             this, next_ = (f"t:{key}:{(int(number) + place + more) % len(near)}" for more in (0, 1))
-            further = _button(SAYS[language]["further_trip"], plan.on(next_, day))
-            idea = f"s:{found.station.key}:{_sights(found)}"
+            further = _button(SAYS[language]["further_trip"], plan.on(next_, then))
             if not place:  # as for a hike
-                self._chosen(update, message, idea, day)
-            dates = self._dates(message.chat.id, idea, day, language, f"{this}:{_sights(found)}")
-            await self._send_trip(message, found, text, language, further, dates)
-        await _answered(update)
-
-    async def _send_trip(
-        self,
-        message: Message,
-        found: Trip,
-        text: str,
-        language: str,
-        again: InlineKeyboardButton,
-        dates: list[InlineKeyboardButton],
-    ) -> None:
-        eat = InlineKeyboardButton(SAYS[language]["food"], url=texts.food(found.station, language))
-        await message.reply_text(text, reply_markup=InlineKeyboardMarkup([[again, eat], dates]))
-        self.store.drew(message.chat.id, found.station.key)
-
-    async def _climb(self, message: Message, language: str, day: date | None) -> bool:
-        """A half day with a hike, if one will do. Gives whether it did."""
-        news, recent = await self.outside.news(), self.store.recent_hikes(message.chat.id)
-        found = await trip.climb(self.hikes.hikes.values(), recent, datetime.now(TAIPEI), news, self.google, day)
-        if found is not None:
-            await self._send_climb(message, found, language, day)
-        return found is not None
-
-    async def _this_climb(self, update: Update, context: Context) -> None:
-        """The half day with the same hike on the day that somebody chose for it, or why not."""
-        message, language = await self._asked(update)
-        [id], day = _tapped(update), _day(update) or _today()
-        if (hike := self.hikes.hikes.get(id)) is None:
-            return
-        news, now = await self.outside.news(), datetime.now(TAIPEI)
-        if (found := await trip.climb([hike], (), now, news, self.google, day)) is None:
-            why, another = draw.why_not(hike, now, news, day, dry=True), plan.on("t", day)
-            again = _button(SAYS[language]["again_trip"], another)
-            await self._not_that_day(update, message, f"j:{id}", day, why, language, again)
-            return
-        self._chosen(update, message, f"j:{id}", found.outing.window.day)
-        await self._send_climb(message, found, language, day)
-        await _answered(update)
-
-    async def _send_climb(self, message: Message, found: Climb, language: str, day: date | None) -> None:
-        day, hike = day and found.outing.window.day, found.outing.hike
-        again = _button(SAYS[language]["again_trip"], plan.on("t", day))
-        dates = self._dates(message.chat.id, f"j:{hike.id}", day, language)
-        await self._send_hike(message, hike, texts.climb(found, language), language, again, dates)
+                then = self._chosen(update, message, idea, then)
+            ask = f"{this}:{idea.split(':')[2]}"
+            await self._send(message, found, idea, then, language, text, further, ask)
+        await self._answered(update, context)
 
     async def _which_day(self, update: Update, context: Context) -> None:
         """Asks whether an idea is for today, or tomorrow if it's too late, or for another day."""
         message, language = await self._asked(update)
-        idea = ":".join(_tapped(update))
+        idea, number = _idea(update), _then(update).number
         if (about := self._about(idea)) is None:
             return
         what, first = about
+        soon = texts.first_up(texts.the_day(first, _today(), language))
         choice = [
-            [_button(texts.first_up(texts.the_day(first, _today(), language)), plan.on(f"w:{idea}", first))],
-            [_button(SAYS[language]["other_day"], f"c:0:{idea}")],
+            [_button(soon, plan.on(f"w:{idea}", Then(first, number)))],
+            [_button(SAYS[language]["other_day"], plan.on(f"c:0:{idea}", Then(None, number)))],
         ]
         await message.reply_text(texts.which_day(what, language), reply_markup=InlineKeyboardMarkup(choice))
 
     async def _calendar(self, update: Update, context: Context) -> None:
         """The same question, with a page of the calendar."""
         message, language = await self._asked(update)
-        page, *rest = _tapped(update)
-        if (about := self._about(idea := ":".join(rest))) is not None:
+        page, _, idea = _idea(update).partition(":")
+        if (about := self._about(idea)) is not None:
             what, first = about
-            days = InlineKeyboardMarkup(_days(idea, first, int(page), language))
+            days = InlineKeyboardMarkup(_days(idea, first, int(page), language, _then(update).number))
             await _edit(message, texts.which_day(what, language), days)
 
-    async def _not_that_day(
+    def _not_that_day(self, idea: str, then: Then, why: str, language: str) -> tuple[str, InlineKeyboardMarkup]:
+        """Why the idea won't do on that day, and the calendar again, or another idea for the day."""
+        about, day = self._about(idea), then.day
+        assert about is not None and day is not None  # whoever calls it has looked
+        what, first = about
+        assert what is not None  # chance didn't choose it
+        name, kind = ("again_hike", "h") if idea[0] == "i" else ("again_trip", "t")
+        rows = _days(idea, first, plan.page_of(day, first), language, then.number)
+        rows.append([_button(SAYS[language][name], plan.on(kind, then))])
+        return texts.not_that_day(what, day, _today(), why, language), InlineKeyboardMarkup(rows)
+
+    def _chosen(self, update: Update, message: Message, idea: str, then: Then) -> Then:
+        """Plans the idea, or puts it in the place of a plan, if somebody has just chosen the day for it. After that,
+        it's no longer about changing one."""
+        if then.day is None or not _chose(update):
+            return then
+        if then.number is None:
+            self.store.plan(message.chat.id, idea, then.day)
+        else:
+            self.store.change(message.chat.id, then.number, idea, then.day)
+        return Then(then.day)
+
+    async def _answered(self, update: Update, context: Context) -> None:
+        """Takes the question for the day away, if that is what was tapped: the idea for that day is there now."""
+        if _chose(update) and update.effective_message is not None:
+            with contextlib.suppress(BadRequest):  # it was tapped twice
+                await update.effective_message.delete()
+            await self._relist(update.effective_message.chat.id, context)
+
+    def _buttons(
         self,
-        update: Update,
-        message: Message,
+        chat: int,
         idea: str,
-        day: date,
-        why: str,
+        then: Then,
         language: str,
-        another: InlineKeyboardButton,
-    ) -> None:
-        """Why the idea won't do on the day that somebody chose, and the calendar again, or another idea for the day."""
-        if (about := self._about(idea)) is not None and (what := about[0]) is not None:
-            days = _days(idea, about[1], plan.page_of(day, about[1]), language)
-            text = texts.not_that_day(what, day, _today(), why, language)
-            await _in_place(update, message, text, InlineKeyboardMarkup([*days, [another]]))
+        further: InlineKeyboardButton | None = None,
+        ask: str = "",
+    ) -> InlineKeyboardMarkup:
+        """What stands below an idea. Once it's planned, one can only change or cancel that, or open a page elsewhere.
+        Before that, and while somebody changes a plan, the buttons look for other ideas, for the same day if it has
+        one. Then nothing is planned or changed until somebody taps 📌 or ✅, or chooses a day."""
+        says, day, plans = SAYS[language], then.day, self.store.plans(chat, _today())
+        if day is not None and then.number is None:
+            for number, (planned, its_day) in plans.items():
+                if its_day == day and plan.same(idea, planned):
+                    return self._planned(planned, Then(day, number), language)
+        if then.number not in plans:
+            then = Then(day)  # somebody has cancelled it since
+        rows = self._others(idea, then, language, further)
+        which = _button(says["plan" if day is None else "move"], plan.on(f"p:{ask or idea}", Then(None, then.number)))
+        if then.number is not None:
+            old, its_day = plans[then.number]
+            here = plan.same(idea, old) and day == its_day
+            if not here or idea != old:
+                instead = texts.instead_of(self._what(*old.split(":")), language)
+                rows.append([_button(says["these_places"] if here else instead, plan.on(f"k:{idea}", then))])
+            rows.append([which])
+            if here:
+                rows[-1].append(_button(says["leave_it"], plan.on(f"b:{old}", then)))
+        elif day is not None:
+            rows.append([_button(says["keep"], plan.on(f"k:{idea}", then)), which])
+        elif idea[0] in "ij":
+            rows[-1].append(which)
+        else:
+            rows.append([which])
+        return InlineKeyboardMarkup(rows)
 
-    def _chosen(self, update: Update, message: Message, idea: str, day: date | None) -> None:
-        """Puts the idea into the chat's plans, if somebody has just chosen the day for it."""
-        if day is not None and _carried(update)[0].startswith("w:"):
-            self.store.plan(message.chat.id, idea, day)
+    def _planned(self, idea: str, then: Then, language: str) -> InlineKeyboardMarkup:
+        """What stands below a plan. If its hike or station is gone from the data, one can only cancel it."""
+        says, what = SAYS[language], self._what(*idea.split(":"))
+        rows = [[_button(says["cancel"], plan.on(f"z:{idea}", then))]]
+        if what is not None:
+            rows[0].insert(0, _button(says["change_plan"], plan.on(f"e:{idea}", then)))
+            rows.insert(0, _hike_links(what, language) if isinstance(what, Hike) else [_food(what, language)])
+        return InlineKeyboardMarkup(rows)
 
-    def _dates(
-        self, chat: int, idea: str, day: date | None, language: str, ask: str = ""
-    ) -> list[InlineKeyboardButton]:
-        """The buttons for the day of an idea: 📅 asks for one, and carries `ask` if that's not the idea itself. Once it
-        has a day, 📌 puts it into the chat's plans, or shows them if it's there."""
-        says, ask = SAYS[language], ask or idea
-        if day is None:
-            return [_plan(ask, language)]
-        planned = any(plan.same(idea, one) and then == day for one, then in self.store.plans(chat, _today()))
-        keep = _button(says["planned"], "q") if planned else _button(says["keep"], plan.on(f"k:{idea}", day))
-        return [keep, _button(says["move"], f"p:{ask}")]
+    def _others(
+        self, idea: str, then: Then, language: str, further: InlineKeyboardButton | None
+    ) -> list[list[InlineKeyboardButton]]:
+        """Those that look for other ideas, which hold all that the next tap needs, and the links."""
+        says, (kind, key, *rest) = SAYS[language], idea.split(":")
+        if kind in "ij":
+            name, data = ("again_hike", "h") if kind == "i" else ("again_trip", "t")
+            route, there = _hike_links(self.hikes.hikes[key], language)
+            return [[further or _button(says[name], plan.on(data, then)), route], [there]]
+        station = self.places.stations[key]
+        see = [_food(station, language)]
+        if kind == "s":
+            return [[further or _button(says["again_trip"], plan.on("t", then)), *see]]
+        (seed, number), pages = rest, draw.pages(station)
+        here = [
+            _button(says["trip_here" if trip.has_one(station) else "nearest_trip"], plan.on(f"t:{key}:0", then)),
+            _button(says["hike_here" if key in self.hikes.stations else "nearest_hike"], plan.on(f"h:{key}:0", then)),
+        ]
+        if pages > 1:
+            see.insert(0, _button(says["others"], plan.on(f"o:{key}:{seed}:{(int(number) + 1) % pages}", then)))
+        return [here, see, [_button(says["again"], plan.on("d", then)), _button(says["choose"], plan.on("m", then))]]
 
     async def _plans(self, update: Update, context: Context) -> None:
-        """What the chat plans, with a button to look at each again, and one to cancel it."""
+        """What the chat plans, with a button to open each."""
         message, language = await self._asked(update)
         text, buttons = self._list(message.chat.id, language)
-        await message.reply_text(text, reply_markup=buttons)
+        sent = await message.reply_text(text, reply_markup=buttons)
+        self.store.listed(message.chat.id, sent.message_id, language)
+
+    def _list(self, chat: int, language: str) -> tuple[str, InlineKeyboardMarkup]:
+        """The chat's plans. Without any, it offers to find an idea."""
+        says, today = SAYS[language], _today()
+        plans = self.store.plans(chat, today)
+        those = [(idea, day, self._what(*idea.split(":"))) for idea, day in plans.values()]
+        shown = those[: plan.SHOWN]
+        rows = [
+            [_button(texts.on_a_plan(*one, language), plan.on("v", Then(None, number)))]
+            for number, one in zip(plans, shown, strict=False)
+        ]
+        if not plans:
+            rows = [
+                [_button(says[name], to)] for name, to in (("first", "d"), ("first_hike", "h"), ("first_trip", "t"))
+            ]
+        return texts.plans(shown, len(those) - len(shown), today, language), InlineKeyboardMarkup(rows)
+
+    async def _relist(self, chat: int, context: Context) -> None:
+        """The last list of the chat's plans shows them as they are now: it's often just above the one that changed."""
+        if (last := self.store.last_list(chat)) is None:
+            return
+        number, language = last
+        text, buttons = self._list(chat, language)
+        try:
+            await context.bot.edit_message_text(text, chat_id=chat, message_id=number, reply_markup=buttons)
+        except BadRequest:  # it's the same, or somebody has deleted it
+            pass
+        except TelegramError as error:  # the plan has changed all the same
+            log.warning("The list in chat %s is still the old one: %r", chat, error)
+
+    async def _open(self, update: Update, context: Context) -> None:
+        """A plan from the list, in a message of its own: with the newest forecast, or why it won't do any more."""
+        (message, language), number = self._heard(update), _then(update).number
+        assert update.callback_query is not None
+        chat, says = message.chat.id, SAYS[language]
+        its = None if number is None else self.store.plans(chat, _today()).get(number)
+        if its is None:
+            await update.callback_query.answer(says["changed_since"])
+            await _edit(message, *self._list(chat, language))
+            return
+        await update.callback_query.answer()
+        (idea, day), then = its, Then(its[1], number)
+        what = self._what(*idea.split(":"))
+        if isinstance(what, Station) and idea[0] == "o":
+            _, _, seed, page = idea.split(":")
+            text, buttons = self._card(chat, what, int(seed), int(page), language, Then(day))
+            await message.reply_text(text, reply_markup=buttons)
+            return
+        found = None if what is None else await self._find(idea, day)
+        if found is None:
+            text = texts.gone(day, _today(), language)
+            await message.reply_text(text, reply_markup=self._planned(idea, then, language))
+        elif isinstance(found, str) or _day_of(found) != day:  # it's too late for one today
+            text, days = self._not_that_day(idea, then, found if isinstance(found, str) else "now", language)
+            cancel = [_button(says["cancel"], plan.on(f"z:{idea}", then))]
+            await message.reply_text(text, reply_markup=InlineKeyboardMarkup([*days.inline_keyboard, cancel]))
+        else:
+            await self._send(message, found, idea, Then(day), language)
 
     async def _keep(self, update: Update, context: Context) -> None:
-        """Puts an idea that chance found for a day into the chat's plans."""
-        message, language = self._heard(update)
-        says, day, query = SAYS[language], _day(update), update.callback_query
-        assert query is not None
-        if day is None:
-            await query.answer(says["over"])
+        """Plans an idea that somebody found for a day, or puts it in the place of the plan that they are changing."""
+        if (tapped := await self._planning(update)) is None:
             return
-        self.store.plan(message.chat.id, ":".join(_tapped(update)), day)
-        await query.answer(says["kept"])
-        if message.reply_markup is not None:  # on an old message Telegram doesn't say what there is
-            rows = [
-                [_button(says["planned"], "q") if one.callback_data == query.data else one for one in row]
-                for row in message.reply_markup.inline_keyboard
-            ]
-            with _twice():
-                await message.edit_reply_markup(InlineKeyboardMarkup(rows))
+        message, language, idea, day, number = tapped
+        if number is None:
+            self.store.plan(message.chat.id, idea, day)
+        else:
+            self.store.change(message.chat.id, number, idea, day)
+        await self._now(update, message, "kept" if number is None else "changed", language, idea, Then(day))
+        await self._relist(message.chat.id, context)
+
+    async def _change(self, update: Update, context: Context) -> None:
+        """Gives a plan the buttons that look for other ideas. It changes only once somebody has found one."""
+        if (tapped := await self._planning(update, still=True)) is not None:
+            message, language, idea, day, number = tapped
+            await self._now(update, message, "how_to_change", language, idea, Then(day, number))
+
+    async def _leave_it(self, update: Update, context: Context) -> None:
+        """Back to the plan as it is. A station may show other places by now."""
+        if (tapped := await self._planning(update, still=True)) is None:
+            return
+        message, language, idea, day, _ = tapped
+        what, (kind, _, *rest) = self._what(*idea.split(":")), idea.split(":")
+        if kind == "o" and isinstance(what, Station):
+            assert update.callback_query is not None
+            await update.callback_query.answer()
+            seed, page = map(int, rest)
+            await _edit(message, *self._card(message.chat.id, what, seed, page, language, Then(day)))
+        else:
+            await self._now(update, message, "", language, idea, Then(day))
 
     async def _cancel(self, update: Update, context: Context) -> None:
-        """Takes a plan out of the list, in the same message, with a button to undo it."""
-        message, language = await self._asked(update)
-        idea, day = ":".join(_tapped(update)), _carried(update)[1]
-        assert day is not None  # each plan has one
-        gone = self.store.cancel(message.chat.id, idea, day)
-        await _edit(message, *self._list(message.chat.id, language, (idea, day) if gone else None))
+        """Cancels a plan, with a button to undo it."""
+        if (tapped := await self._planning(update)) is None:
+            return
+        message, language, idea, day, number = tapped
+        assert update.callback_query is not None
+        chat, says = message.chat.id, SAYS[language]
+        if number is None or self.store.plans(chat, _today()).get(number, (idea, day)) != (idea, day):
+            await self._changed_since(update, message, language)
+            return
+        self.store.cancel(chat, number)
+        await update.callback_query.answer(says["cancelled"])
+        await _swap(message, InlineKeyboardMarkup([[_button(says["undo"], plan.on(f"r:{idea}", Then(day, number)))]]))
+        await self._relist(chat, context)
 
     async def _undo(self, update: Update, context: Context) -> None:
-        message, language = await self._asked(update)
-        if (day := _day(update)) is not None:
-            self.store.plan(message.chat.id, ":".join(_tapped(update)), day)
-        await _edit(message, *self._list(message.chat.id, language))
+        if (tapped := await self._planning(update)) is not None:
+            message, language, idea, day, number = tapped
+            self.store.plan(message.chat.id, idea, day, number)
+            await self._now(update, message, "kept", language, idea, Then(day))
+            await self._relist(message.chat.id, context)
 
-    def _list(
-        self, chat: int, language: str, cancelled: tuple[str, date] | None = None
-    ) -> tuple[str, InlineKeyboardMarkup]:
-        """The chat's plans, after somebody `cancelled` one or not. Without any, it offers to find an idea."""
-        says, today = SAYS[language], _today()
-        plans = [(idea, day, self._what(*idea.split(":"))) for idea, day in self.store.plans(chat, today)]
-        shown, rows = plans[: plan.SHOWN], []
-        for idea, day, what in shown:
-            row = [_button(says["cancel"], plan.on(f"z:{idea}", day))]
-            if what is not None:
-                row.insert(0, _button(texts.on_a_plan(idea, what, language), plan.on(f"v:{idea}", day)))
-            rows.append(row)
-        without = None
-        if cancelled is not None:
-            idea, day = cancelled
-            without = (idea, day, self._what(*idea.split(":")))
-            rows.append([_button(says["undo"], plan.on(f"r:{idea}", day))])
-        if not plans:
-            rows += [
-                [_button(says[name], data)] for name, data in (("first", "d"), ("first_hike", "h"), ("first_trip", "t"))
-            ]
-        return texts.plans(shown, len(plans) - len(shown), without, today, language), InlineKeyboardMarkup(rows)
+    async def _planning(self, update: Update, still: bool = False) -> tuple[Message, str, str, date, int | None] | None:
+        """The message, the language, and what the button carries for a plan. None if its day is over, or with `still`
+        if the plan is another one by now: then the bot has said so."""
+        (message, language), idea, (day, number) = self._heard(update), _idea(update), _then(update)
+        assert update.callback_query is not None
+        if day is None:
+            await update.callback_query.answer(SAYS[language]["over"])
+            return None
+        if still:
+            its = None if number is None else self.store.plans(message.chat.id, _today()).get(number)
+            if its != (idea, day) or self._what(*idea.split(":")) is None:
+                await self._changed_since(update, message, language)
+                return None
+        return message, language, idea, day, number
+
+    async def _now(self, update: Update, message: Message, says: str, language: str, idea: str, then: Then) -> None:
+        """Tells whoever tapped, and gives the message the buttons that its idea has now."""
+        assert update.callback_query is not None
+        await update.callback_query.answer(SAYS[language][says] if says else None)
+        await _swap(message, self._buttons(message.chat.id, idea, then, language))
+
+    async def _changed_since(self, update: Update, message: Message, language: str) -> None:
+        """What a message about a plan says once the plan is another one."""
+        assert update.callback_query is not None
+        await update.callback_query.answer(SAYS[language]["changed_since"])
+        await _swap(message, InlineKeyboardMarkup([[_button(SAYS[language]["see_plans"], "q")]]))
 
     def _about(self, idea: str) -> tuple[Station | Hike | None, date] | None:
         """What an idea is about, unless chance still has to find it, and the first day for it: today, or tomorrow if
@@ -583,35 +702,25 @@ class Bot:
         await message.reply_text(text, reply_markup=InlineKeyboardMarkup(first))
 
     def _card(
-        self, chat: int, station: Station, seed: int, number: int, language: str, day: date | None = None
+        self, chat: int, station: Station, seed: int, number: int, language: str, then: Then = ANY
     ) -> tuple[str, InlineKeyboardMarkup]:
-        """A page of the station's places, and its buttons, which hold all that the next tap needs, and the day."""
-        says, key, pages = SAYS[language], station.key, draw.pages(station)
-        here = [
-            _button(says["trip_here" if trip.has_one(station) else "nearest_trip"], plan.on(f"t:{key}:0", day)),
-            _button(says["hike_here" if key in self.hikes.stations else "nearest_hike"], plan.on(f"h:{key}:0", day)),
-        ]
-        see = [InlineKeyboardButton(says["food"], url=texts.food(station, language))]
-        if pages > 1:
-            see.insert(0, _button(says["others"], plan.on(f"o:{key}:{seed}:{(number + 1) % pages}", day)))
-        another = [_button(says["again"], plan.on("d", day)), _button(says["choose"], plan.on("m", day))]
-        when = texts.the_day(day, _today(), language) if day else ""
+        """A page of the station's places, and its buttons."""
+        when = texts.the_day(then.day, _today(), language) if then.day else ""
         text = texts.station(station, draw.page(station, seed, number), language, when)
-        dates = self._dates(chat, f"o:{key}:{seed}:{number}", day, language)
-        return text, InlineKeyboardMarkup([here, see, another, dates])
+        return text, self._buttons(chat, f"o:{station.key}:{seed}:{number}", then, language)
 
-    def _stations(self, line: str, language: str, day: date | None) -> tuple[str, InlineKeyboardMarkup]:
+    def _stations(self, line: str, language: str, then: Then) -> tuple[str, InlineKeyboardMarkup]:
         """Those of a line, in their order."""
-        back = _button(SAYS[language]["other_lines"], plan.on("l", day))
-        return texts.stations(line, language), self._to_choose(self.metro.lines[line], back, language, day)
+        back = _button(SAYS[language]["other_lines"], plan.on("l", then))
+        return texts.stations(line, language), self._to_choose(self.metro.lines[line], back, language, then)
 
     def _to_choose(
-        self, stations: list[Station], other: InlineKeyboardButton, language: str, day: date | None = None
+        self, stations: list[Station], other: InlineKeyboardButton, language: str, then: Then = ANY
     ) -> InlineKeyboardMarkup:
         """A button for each, which also says whether there is a hike, and another one below."""
         seed, hikes = _seed(), self.hikes.stations
         buttons = [
-            _button(texts.on_a_button(one, one.key in hikes, language), plan.on(f"o:{one.key}:{seed}:0", day))
+            _button(texts.on_a_button(one, one.key in hikes, language), plan.on(f"o:{one.key}:{seed}:0", then))
             for one in stations
         ]
         return InlineKeyboardMarkup([*_rows(buttons, 3 if language == CHINESE else 2), [other]])
@@ -642,13 +751,9 @@ def _rows(buttons: list[InlineKeyboardButton], wide: int) -> list[tuple[InlineKe
     return list(batched(buttons, wide, strict=False))
 
 
-def _plan(idea: str, language: str) -> InlineKeyboardButton:
-    """Asks for the day of an idea, which is what a button for it carries."""
-    return _button(SAYS[language]["plan"], f"p:{idea}")
-
-
-def _days(idea: str, first: date, page: int, language: str) -> list[list[InlineKeyboardButton]]:
-    """A page of the calendar, from the first day on that will do, with the year and the month above its days."""
+def _days(idea: str, first: date, page: int, language: str, changes: int | None) -> list[list[InlineKeyboardButton]]:
+    """A page of the calendar, from the first day on that will do, with the year and the month above its days. It may be
+    for a plan that one `changes`."""
     says, page = SAYS[language], min(page, plan.PAGES - 1)
     rows: list[list[InlineKeyboardButton]] = []
     for month, weeks in plan.months(first, page).items():
@@ -657,45 +762,66 @@ def _days(idea: str, first: date, page: int, language: str) -> list[list[InlineK
             rows.append([_button(name, "x") for name in texts.weekdays(language)])
         for week in weeks:
             rows.append(
-                [_button(f"{day.day}", plan.on(f"w:{idea}", day)) if day else _button("·", "x") for day in week]
+                [
+                    _button(f"{day.day}", plan.on(f"w:{idea}", Then(day, changes))) if day else _button("·", "x")
+                    for day in week
+                ]
             )
     turn = [("earlier", page - 1), ("later_days", page + 1)]
-    rows.append([_button(says[where], f"c:{to}:{idea}") for where, to in turn if 0 <= to < plan.PAGES])
+    rows.append(
+        [
+            _button(says[where], plan.on(f"c:{to}:{idea}", Then(None, changes)))
+            for where, to in turn
+            if 0 <= to < plan.PAGES
+        ]
+    )
     return rows
 
 
-def _sights(found: Trip) -> str:
-    """The places of a half day, as a button carries them. The message has them by when they close, which is another
-    order on another day; here the same places are always the same."""
-    return "+".join(sorted(place.id for place, _, _ in found.sights))
+def _idea_of(found: Outing | Trip | Climb) -> str:
+    """As a button carries it. A message has the places of a half day by when they close, which is another order on
+    another day; here the same places are always the same."""
+    if isinstance(found, Trip):
+        return f"s:{found.station.key}:{'+'.join(sorted(place.id for place, _, _ in found.sights))}"
+    return f"j:{found.outing.hike.id}" if isinstance(found, Climb) else f"i:{found.hike.id}"
 
 
-def _carried(update: Update) -> tuple[str, date | None]:
-    """What the button carries, and its day. A command carries nothing."""
+def _day_of(found: Outing | Trip | Climb) -> date:
+    if isinstance(found, Trip):
+        return found.start.date()
+    return (found.outing if isinstance(found, Climb) else found).window.day
+
+
+def _carried(update: Update) -> tuple[str, Then]:
+    """What the button carries, and its day and its plan. A command carries nothing."""
     query = update.callback_query
-    return plan.split(query.data) if query is not None and query.data is not None else ("", None)
+    return plan.split(query.data) if query is not None and query.data is not None else ("", ANY)
 
 
 def _tapped(update: Update) -> list[str]:
     """What the button carries after its first letter."""
-    return re.sub("^[wv]:", "", _carried(update)[0]).split(":")[1:]
+    return _carried(update)[0].removeprefix("w:").split(":")[1:]
 
 
-def _day(update: Update) -> date | None:
-    """The day that somebody chose. Once it's over, the button is as good as one without a day."""
-    day = _carried(update)[1]
-    return day if day is not None and day >= _today() else None
+def _idea(update: Update) -> str:
+    """The idea in a button that does something with it."""
+    return _carried(update)[0].partition(":")[2]
+
+
+def _chose(update: Update) -> bool:
+    """Whether somebody has just chosen a day."""
+    return _carried(update)[0].startswith("w:")
+
+
+def _then(update: Update) -> Then:
+    """The day that somebody chose, and the plan that they are changing. Once the day is over, the button is as good as
+    one without."""
+    then = _carried(update)[1]
+    return then if then.day is None or then.day >= _today() else ANY
 
 
 def _today() -> date:
     return datetime.now(TAIPEI).date()
-
-
-async def _answered(update: Update) -> None:
-    """Takes the question for the day away, if that is what was tapped: the idea for that day is there now."""
-    if _carried(update)[0].startswith("w:") and update.effective_message is not None:
-        with contextlib.suppress(BadRequest):  # it was tapped twice
-            await update.effective_message.delete()
 
 
 def _seed() -> int:
@@ -714,12 +840,10 @@ async def _edit(message: Message, text: str, buttons: InlineKeyboardMarkup) -> N
         await message.edit_text(text, reply_markup=buttons)
 
 
-async def _in_place(update: Update, message: Message, text: str, buttons: InlineKeyboardMarkup) -> None:
-    """In the message that was tapped. But the list of plans stays, and gets an answer below it."""
-    if _carried(update)[0].startswith("v:"):
-        await message.reply_text(text, reply_markup=buttons)
-    else:
-        await _edit(message, text, buttons)
+async def _swap(message: Message, buttons: InlineKeyboardMarkup) -> None:
+    """Only the buttons, which a map's message has too."""
+    with _twice():
+        await message.edit_reply_markup(buttons)
 
 
 @contextlib.contextmanager
@@ -732,30 +856,29 @@ def _twice() -> Iterator[None]:
             raise
 
 
-async def _no_trip(message: Message, language: str, retry: str, day: date | None) -> None:
+async def _no_trip(message: Message, language: str, retry: str, then: Then) -> None:
     says = SAYS[language]
     instead = [
-        [_button(says["retry_trip"], plan.on(retry, day)), _button(says["first_hike"], plan.on("h", day))],
-        [_plan(retry, language)],
+        [_button(says["retry_trip"], plan.on(retry, then)), _button(says["first_hike"], plan.on("h", then))],
+        [_button(says["plan"], plan.on(f"p:{retry}", Then(None, then.number)))],
     ]
     await message.reply_text(says["no_trip"], reply_markup=InlineKeyboardMarkup(instead))
 
 
-def _lines(language: str, day: date | None = None) -> tuple[str, InlineKeyboardMarkup]:
+def _lines(language: str, then: Then = ANY) -> tuple[str, InlineKeyboardMarkup]:
     """The lines of the metro."""
-    buttons = [_button(texts.sign(line, language), plan.on(f"l:{line}", day)) for line in LINES]
+    buttons = [_button(texts.sign(line, language), plan.on(f"l:{line}", then)) for line in LINES]
     return SAYS[language]["lines"], InlineKeyboardMarkup(_rows(buttons, 2))
 
 
-def _hike_buttons(
-    hike: Hike, language: str, again: InlineKeyboardButton, dates: list[InlineKeyboardButton]
-) -> InlineKeyboardMarkup:
+def _hike_links(hike: Hike, language: str) -> list[InlineKeyboardButton]:
     says = SAYS[language]
     route = InlineKeyboardButton(says["route"], url=texts.route(hike))
-    there = InlineKeyboardButton(says["there"], url=texts.way_there(hike))
-    return InlineKeyboardMarkup(
-        [[again, route], [there, *dates]] if len(dates) == 1 else [[again, route], [there], dates]
-    )
+    return [route, InlineKeyboardButton(says["there"], url=texts.way_there(hike))]
+
+
+def _food(station: Station, language: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(SAYS[language]["food"], url=texts.food(station, language))
 
 
 def _person(update: Update) -> User:

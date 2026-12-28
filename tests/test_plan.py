@@ -5,24 +5,28 @@ import pytest
 
 from adventopia import plan, texts
 from adventopia.places import load
+from adventopia.plan import Then
 
 MONDAY, NEW_YEAR = date(2026, 12, 28), date(2027, 1, 1)
 
 
 def test_a_button_carries_its_day_and_gives_it_back() -> None:
-    assert plan.on("h", None) == "h" and plan.split("h") == ("h", None)
-    assert plan.on("o:R28:7:0", NEW_YEAR) == "o:R28:7:0@20270101"
-    assert plan.split("o:R28:7:0@20270101") == ("o:R28:7:0", NEW_YEAR)
-    for data in ("h", "h@20270101"):
-        assert re.fullmatch(f"h{plan.DAY}", data)
-    assert not re.fullmatch(f"h{plan.DAY}", "h@2027")
+    for idea, then, data in (
+        ("h", plan.ANY, "h"),
+        ("o:R28:7:0", Then(NEW_YEAR), "o:R28:7:0@20270101"),
+        ("s:R28:Q1+Q2", Then(NEW_YEAR, 12), "s:R28:Q1+Q2@20270101~12"),
+        ("v", Then(None, 12), "v~12"),
+    ):
+        assert plan.on(idea, then) == data and plan.split(data) == (idea, then)
+        assert re.fullmatch(re.escape(idea) + plan.THEN, data)
+    assert not any(re.fullmatch(f"h{plan.THEN}", data) for data in ("h@2027", "h~", "h~12@20270101"))
 
 
 def test_the_longest_button_fits_into_telegrams_64_bytes() -> None:
     places = load()
     station = max(places.stations, key=len)
     ids = sorted({place.id for one in places.stations.values() for place, _ in one.walks}, key=len)[-2:]
-    longest = plan.on(f"w:t:{station}:{len(places.stations)}:{'+'.join(ids)}", NEW_YEAR)
+    longest = plan.on(f"w:t:{station}:{len(places.stations)}:{'+'.join(ids)}", Then(NEW_YEAR, 99_999))
     assert len(longest) <= 64, longest
 
 

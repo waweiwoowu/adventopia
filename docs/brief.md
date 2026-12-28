@@ -58,8 +58,7 @@ A Telegram bot in Docker that draws a station:
 📅 排日期 is under every idea, for when you meet friends on another day.
 
 - **It asks:** today, or tomorrow if it's too late, or another day. For that it shows a calendar of nearly half a year.
-- **The same idea on that day:** the same station, hike or half day, with that day's sunset. Its buttons are for that
-  day too, so 再抽一座山 gives another hike for it.
+- **The same idea on that day:** the same station, hike or half day, with that day's sunset.
 - **If it won't do then,** it says why, and the calendar is still there, with another idea for that day below it.
 - **A hike for a later day comes without a forecast,** which reaches about three days ahead. It says so. Closed trails
   and daylight count on every day.
@@ -68,13 +67,17 @@ A Telegram bot in Docker that draws a station:
 
 ## Sixth piece
 
-`/plans` shows what a chat has planned, by day, and cancels it.
+`/plans` shows what a chat has planned, by day. Tap a plan to see it with the newest forecast, to change it or to cancel
+it.
 
-- **An idea is planned once you choose a day for it.** What chance then draws for that day is not, until you tap 📌.
-- **One plan for each hike or station:** another day moves it, and so does half a day instead of the station.
-- **A name brings the idea again,** with the newest forecast, or why it won't do any more.
-- **❌ 取消 cancels it** in the same message, and ↩️ 復原 undoes that.
-- **They are the chat's:** in a group, everyone sees them and can cancel them. In your private chat, you see only yours.
+- **An idea is planned once you choose a day for it.** From then on, its message has only two buttons that do something
+  with the plan, ✏️ 改計畫 and ❌ 取消計畫, and links such as the route.
+- **✏️ 改計畫 looks for something else,** with the buttons of 🎲, ⛰️ and 🧭, for the same day. The plan changes only with
+  ✅, or with another day from the calendar. So looking around never loses a plan.
+- **❌ 取消計畫 can be undone** on the same message.
+- **If a plan won't do any more,** such as in thunder, it says why, with the calendar and another idea for that day.
+- **On one day, a hike or a station is planned once.** On two days, it's two plans.
+- **They are the chat's:** in a group, everyone sees, changes and cancels them. In your private chat, you see only yours.
 - **Once the day is over,** the plan is gone.
 
 ## Done when
@@ -82,7 +85,7 @@ A Telegram bot in Docker that draws a station:
 - You have drawn ten stations in your group, on staging, and would go to most of them.
 - 1,000 test draws never repeat a chat's last 20 stations, and show no place marked closed.
 - From each of the 155 stations, the buttons give a hike and half a day.
-- You have planned a day out with friends on staging, for a day that isn't today, and cancelled one in `/plans`.
+- You have planned a day out with friends on staging, for a day that isn't today, and changed one in `/plans`.
 - A stranger gets no answer.
 - It still draws after a restart, and without its data sources.
 

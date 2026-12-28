@@ -5,7 +5,7 @@ from pathlib import Path
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
 from adventopia.store import Store
 
-NEW_YEAR = date(2027, 1, 1)
+NEW_YEAR, LATER = date(2027, 1, 1), date(2027, 1, 10)
 
 
 def test_each_chat_has_its_own_last_stations(tmp_path: Path) -> None:
@@ -37,30 +37,52 @@ def test_what_comes_again_for_another_day_counts_once(tmp_path: Path) -> None:
 
 def test_each_chat_has_its_own_plans_by_day(tmp_path: Path) -> None:
     store = Store(tmp_path / "db")
-    store.plan(7, "i:hushan", NEW_YEAR + timedelta(days=9))
-    store.plan(7, "o:R28:7:0", NEW_YEAR)
-    store.plan(-100, "j:hushan", NEW_YEAR)
-    assert store.plans(7, NEW_YEAR) == [("o:R28:7:0", NEW_YEAR), ("i:hushan", NEW_YEAR + timedelta(days=9))]
-    assert (store.plans(-100, NEW_YEAR), store.plans(8, NEW_YEAR)) == ([("j:hushan", NEW_YEAR)], [])
+    later, station = store.plan(7, "i:hushan", LATER), store.plan(7, "o:R28:7:0", NEW_YEAR)
+    other = store.plan(-100, "j:hushan", NEW_YEAR)
+    assert list(store.plans(7, NEW_YEAR).items()) == [
+        (station, ("o:R28:7:0", NEW_YEAR)),
+        (later, ("i:hushan", LATER)),
+    ]
+    assert (store.plans(-100, NEW_YEAR), store.plans(8, NEW_YEAR)) == ({other: ("j:hushan", NEW_YEAR)}, {})
     store.close()
     assert len(Store(tmp_path / "db").plans(7, NEW_YEAR)) == 2  # also after a restart
 
 
-def test_another_day_moves_a_plan_and_the_same_hike_or_station_has_only_one(tmp_path: Path) -> None:
-    store, later = Store(tmp_path / "db"), NEW_YEAR + timedelta(days=9)
-    for idea, day in (("i:hushan", NEW_YEAR), ("i:hushan", later), ("o:R28:7:0", NEW_YEAR), ("s:R28:Q1+Q2", NEW_YEAR)):
-        store.plan(7, idea, day)
-    assert store.plans(7, NEW_YEAR) == [("s:R28:Q1+Q2", NEW_YEAR), ("i:hushan", later)]
+def test_a_station_can_be_planned_for_two_days_but_only_once_a_day(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    one, other = store.plan(7, "s:R28:Q1", NEW_YEAR), store.plan(7, "s:R28:Q2", LATER)
+    assert store.plan(7, "o:R28:7:0", NEW_YEAR) == one != other
+    assert store.plans(7, NEW_YEAR) == {one: ("o:R28:7:0", NEW_YEAR), other: ("s:R28:Q2", LATER)}
 
 
-def test_a_plan_can_be_cancelled_but_not_by_a_list_that_is_older_than_its_day(tmp_path: Path) -> None:
-    store, later = Store(tmp_path / "db"), NEW_YEAR + timedelta(days=9)
-    for chat in (7, 8):
-        store.plan(chat, "i:hushan", later)
-    assert not store.cancel(7, "i:hushan", NEW_YEAR)
-    assert store.plans(7, NEW_YEAR) == [("i:hushan", later)]
-    assert [store.cancel(7, "i:hushan", later) for _ in range(2)] == [True, True]  # tapped twice
-    assert (store.plans(7, NEW_YEAR), store.plans(8, NEW_YEAR)) == ([], [("i:hushan", later)])
+def test_another_idea_takes_the_place_of_a_plan(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    one, other = store.plan(7, "o:R28:7:0", NEW_YEAR), store.plan(7, "i:hushan", LATER)
+    assert store.change(7, one, "o:R28:7:1", NEW_YEAR) == one  # other places of the same station
+    assert store.change(7, one, "i:maokong", NEW_YEAR) == one
+    assert store.plans(7, NEW_YEAR) == {one: ("i:maokong", NEW_YEAR), other: ("i:hushan", LATER)}
+    assert store.change(7, one, "i:hushan", LATER) == other  # which is planned already
+    assert store.plans(7, NEW_YEAR) == {other: ("i:hushan", LATER)}
+    new = store.change(7, one, "i:maokong", NEW_YEAR)  # somebody has cancelled it by now
+    assert new not in (one, other) and store.plans(7, NEW_YEAR)[new] == ("i:maokong", NEW_YEAR)
+
+
+def test_a_plan_can_be_cancelled_and_come_back_and_its_number_never_means_another(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    one = store.plan(7, "i:hushan", NEW_YEAR)
+    store.cancel(8, one)  # which is another chat
+    assert store.change(8, one, "i:maokong", NEW_YEAR) != one
+    assert store.plans(7, NEW_YEAR) == {one: ("i:hushan", NEW_YEAR)}
+    for _ in range(2):  # tapped twice
+        store.cancel(7, one)
+    other = store.plan(7, "i:maokong", NEW_YEAR)
+    assert other != one and store.plans(7, NEW_YEAR) == {other: ("i:maokong", NEW_YEAR)}
+    assert [store.plan(7, "i:hushan", NEW_YEAR, one) for _ in range(2)] == [one, one]
+    store.close()
+    store = Store(tmp_path / "db")
+    for number in store.plans(7, NEW_YEAR):
+        store.cancel(7, number)
+    assert store.plan(7, "i:hushan", NEW_YEAR) > other  # also when none is left, and after a restart
 
 
 def test_a_plan_is_forgotten_once_its_day_is_over(tmp_path: Path) -> None:
@@ -68,8 +90,15 @@ def test_a_plan_is_forgotten_once_its_day_is_over(tmp_path: Path) -> None:
     store.plan(7, "i:hushan", NEW_YEAR)
     store.plan(8, "i:hushan", NEW_YEAR)
     assert len(store.plans(7, NEW_YEAR)) == 1  # it's still that day
-    assert store.plans(7, NEW_YEAR + timedelta(days=1)) == []
-    assert store.plans(8, NEW_YEAR) == []  # also those of a chat that didn't ask
+    assert store.plans(7, NEW_YEAR + timedelta(days=1)) == {}
+    assert store.plans(8, NEW_YEAR) == {}  # also those of a chat that didn't ask
+
+
+def test_the_last_list_of_each_chat(tmp_path: Path) -> None:
+    store = Store(tmp_path / "db")
+    store.listed(7, 100, "zh")
+    store.listed(7, 200, "en")
+    assert (store.last_list(7), store.last_list(8)) == ((200, "en"), None)
 
 
 def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp_path: Path) -> None:
@@ -84,9 +113,9 @@ def test_an_older_database_still_works_and_keeps_what_nothing_reads_any_more(tmp
     db.close()
     store = Store(tmp_path / "db")
     store.drew_hike(7, "maokong")
-    store.plan(7, "i:hushan", NEW_YEAR)
+    number = store.plan(7, "i:hushan", NEW_YEAR)
     assert (store.recent(7), store.recent_hikes(7)) == (["BL01"], ["maokong"])
-    assert store.plans(7, NEW_YEAR) == [("i:hushan", NEW_YEAR)]
+    assert store.plans(7, NEW_YEAR) == {number: ("i:hushan", NEW_YEAR)}
     store.close()
     db = sqlite3.connect(tmp_path / "db")
     assert db.execute("SELECT * FROM excluded").fetchall() == [(7, "s", "BL02")]
@@ -126,6 +155,7 @@ def test_it_keeps_nothing_else(tmp_path: Path) -> None:
         for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     ideas = {"drawn": ["number", "chat", "station"], "hiked": ["number", "chat", "hike"]}
-    ideas["planned"] = ["chat", "thing", "idea", "day"]
+    ideas |= {"plans": ["number", "chat", "idea", "day"], "listed": ["chat", "message", "language"]}
+    ideas["sqlite_sequence"] = ["name", "seq"]  # SQLite's own, so that no number comes twice
     others = {"picture": ["hash", "file"], "asked": ["day", "times"]}
     assert columns == {**ideas, **others, "person": ["id", "language"]}
