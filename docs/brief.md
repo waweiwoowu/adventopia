@@ -114,6 +114,18 @@ you were there.
 - **True on any day:** it says 1/2（六）, never 明天, and no forecast or closing time. It asks to look again before going.
 - **Only on phones,** since LINE on a computer can't open such a link.
 
+## Tenth piece
+
+`/badges` shows what a chat has done, from what 🏁 has kept.
+
+- **Four kinds:** hikes, metres climbed, stations, and lines of the metro. Each shows how far you are, its badges, and
+  the next one.
+- **Told at once:** when 🏁 earns a badge, the bot says which. It never writes by itself about one.
+- **Climbs add up** to the height of Taipei 101, 七星山, 玉山 and Mount Everest. Going again counts for these, but not as
+  another hike or station.
+- **Nothing new is remembered:** it's counted each time, so ↩️ takes a badge back.
+- **A group has its own,** as it has its own plans.
+
 ## Done when
 
 - You have drawn ten stations in your group, on staging, and would go to most of them.
@@ -122,6 +134,7 @@ you were there.
 - You have planned a day out with friends on staging, for a day that isn't today, and changed one in `/plans`.
 - A stranger gets only their own id, and where the code is.
 - You have asked a friend along on LINE, with a plan from the bot.
+- You have tapped 🏁 after a day out, and got your first badge.
 - You have let a friend in, and they have drawn something on their own.
 - It still draws after a restart, and without its data sources.
 

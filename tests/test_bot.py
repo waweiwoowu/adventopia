@@ -91,6 +91,34 @@ def test_half_a_day_somewhere_counts_for_the_place_itself(tmp_path: Path, monkey
     assert text.splitlines()[1] == "🏁 去過了，上次是 2026/10/30"
 
 
+def test_a_badge_is_new_only_when_it_is_earned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, _, ours = taps(tmp_path, monkeypatch, 20, "i:hushan", TODAY)
+    [number] = ours.store.plans(CHAT, TODAY)
+    again = ours.store.plan(CHAT, "j:hushan", TODAY - timedelta(days=1))
+
+    def tap(does: str, idea: str, day: date, its: int) -> tuple[str, list[str]]:
+        message = SimpleNamespace(chat=SimpleNamespace(id=CHAT, type="private"), edit_reply_markup=AsyncMock())
+        query = SimpleNamespace(data=f"{does}:{idea}@{day:%Y%m%d}~{its}", answer=AsyncMock())
+        person = SimpleNamespace(id=CHAT, language_code="zh-hant")
+        update: Any = SimpleNamespace(effective_message=message, effective_user=person, callback_query=query)
+        context: Any = None  # nobody has asked for the list
+        asyncio.run((ours._went if does == "g" else ours._undo)(update, context))
+        [(markup,)] = [call.args for call in message.edit_reply_markup.await_args_list]
+        said = [button.text for row in markup.inline_keyboard for button in row]
+        return query.answer.await_args.args[0], said
+
+    new = "🏅 新徽章：⛰️ 第一座山"
+    for _ in range(2):  # whoever taps twice gets the same answer
+        said, buttons = tap("g", "i:hushan", TODAY, number)
+        assert said.endswith(new) and buttons == ["↩️ 去過了 · 復原", new, "📌 看所有計畫"]
+    said, buttons = tap("g", "j:hushan", TODAY - timedelta(days=1), again)  # the same hike once more
+    assert "🏅" not in said and buttons[1] == "🏅 看成就"
+    for its, idea, day in ((again, "j:hushan", TODAY - timedelta(days=1)), (number, "i:hushan", TODAY)):
+        said, buttons = tap("r", idea, day, its)
+        assert not any("🏅" in one for one in (said, *buttons))
+    assert ours._tally(CHAT).badges == []
+
+
 @pytest.mark.parametrize("text", ["/start", "/draw", "頂溪"])
 def test_without_an_owner_it_tells_anybody_only_their_id(text: str, tmp_path: Path) -> None:
     nothing: Any = None  # it isn't needed

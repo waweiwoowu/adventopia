@@ -39,7 +39,7 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from adventopia import draw, plan, texts, trip
+from adventopia import badges, draw, plan, texts, trip
 from adventopia.draw import Outing
 from adventopia.google import Google
 from adventopia.hikes import Hike, Hikes
@@ -55,7 +55,7 @@ from adventopia.when import DARK, TAIPEI, too_late
 
 log = logging.getLogger(__name__)
 
-COMMANDS = ("draw", "hike", "trip", "mrt", "plans", "lang", "start")
+COMMANDS = ("draw", "hike", "trip", "mrt", "plans", "badges", "lang", "start")
 PATIENCE = 30  # seconds for Telegram to answer after it got a picture: it can take more than the library's 5
 START = re.compile(r"/start\b")
 ID = re.compile(r"-?[1-9]\d{0,15}")  # Telegram's are shorter than 2**52; that of a group has a minus
@@ -117,6 +117,7 @@ class Bot:
         app.add_handler(CommandHandler("trip", self._trip))
         app.add_handler(CommandHandler("mrt", self._choose))
         app.add_handler(CommandHandler("plans", self._plans))
+        app.add_handler(CommandHandler("badges", self._badges))
         app.add_handler(CommandHandler("lang", self._switch))
         app.add_handler(CommandHandler(["start", "help"], self._help))
         only_here = filters.User(self.owner) & filters.ChatType.PRIVATE  # nobody else is to see the names
@@ -135,6 +136,7 @@ class Bot:
             (self._nearest_trip, r"(w:)?t:\w+:\d+(:[\w+]+)?"),
             (self._this, r"w:[ijs]:[\w:+]+"),
             (self._plans, "q"),
+            (self._badges, "f"),
             (self._open, "v"),
             (self._keep, r"k:[ijos]:[\w:+]+"),
             (self._change, r"e:[ijos]:[\w:+]+"),
@@ -635,6 +637,22 @@ class Bot:
             ]
         return texts.plans(shown, len(those) - len(shown), today, language), InlineKeyboardMarkup(rows)
 
+    async def _badges(self, update: Update, context: Context) -> None:
+        """What the chat has done so far, and its badges."""
+        message, language = await self._asked(update)
+        says = SAYS[language]
+        ideas = [
+            [_button(says["first"], "d"), _button(says["first_hike"], "h")],
+            [_button(says["first_trip"], "t"), _button(says["see_plans"], "q")],
+        ]
+        text = texts.badges(self._tally(message.chat.id), language)
+        await message.reply_text(text, reply_markup=InlineKeyboardMarkup(ideas))
+
+    def _tally(self, chat: int, without: int | None = None) -> badges.Tally:
+        """What the chat has done, or had before it noted the plan with that number."""
+        ideas = [idea for number, (idea, _) in self.store.done(chat).items() if number != without]
+        return badges.tally(ideas, self.hikes.hikes, self.places.stations)
+
     async def _relist(self, chat: int, context: Context) -> None:
         """The last list of the chat's plans shows them as they are now: it's often just above the one that changed."""
         if (last := self.store.last_list(chat)) is None:
@@ -721,7 +739,8 @@ class Bot:
         await self._end(update, context, went=False)
 
     async def _went(self, update: Update, context: Context) -> None:
-        """Notes that they went, with a button to undo it. From then on, whatever comes up there says so."""
+        """Notes that they went, with a button to undo it, and one for the badges, which names those that are new. From
+        then on, whatever comes up there says so."""
         await self._end(update, context, went=True)
 
     async def _end(self, update: Update, context: Context, went: bool) -> None:
@@ -736,9 +755,16 @@ class Bot:
             await self._changed_since(update, message, language)
             return
         (self.store.went if went else self.store.cancel)(chat, number)
-        await update.callback_query.answer(says["noted" if went else "cancelled"])
-        undo = _button(says["undo_went" if went else "undo"], plan.on(f"r:{idea}", Then(day, number)))
-        await _swap(message, InlineKeyboardMarkup([[undo], [_button(says["see_plans"], "q")]]))
+        said = says["noted" if went else "cancelled"]
+        rows = [[_button(says["undo_went" if went else "undo"], plan.on(f"r:{idea}", Then(day, number)))]]
+        if went:
+            before = self._tally(chat, without=number).badges
+            new = [badge for badge in self._tally(chat).badges if badge not in before]
+            earned = texts.new_badges(new, language) if new else ""
+            said = f"{said} {earned}".strip()
+            rows.append([_button(earned or says["see_badges"], "f")])
+        await update.callback_query.answer(said)
+        await _swap(message, InlineKeyboardMarkup([*rows, [_button(says["see_plans"], "q")]]))
         await self._relist(chat, context)
 
     async def _undo(self, update: Update, context: Context) -> None:

@@ -668,6 +668,8 @@ SAYS_OF_PLANS = {
         "noted": "🏁 記下來了。",
         "undo it": "↩️ 去過了 · 復原",
         "been": "🏁 去過了，上次是 {}",
+        "badges": "🏅 看成就",
+        "new": "🏅 新徽章：",
     },
     "en": {
         "keep": "📌 Add to plans",
@@ -698,6 +700,8 @@ SAYS_OF_PLANS = {
         "noted": "🏁 Noted.",
         "undo it": "↩️ Been there · undo",
         "been": "🏁 You've been here, last on {}",
+        "badges": "🏅 See your badges",
+        "new": "🏅 New: ",
     },
 }
 SAYS_OF_THE_PARK = {
@@ -824,6 +828,31 @@ SAYS_OF_THE_WHITELIST = {
     "en": {"id": "Your Telegram id is {}.", "copy": "📋 Copy my id", "welcome": "✅ You're in!\n\n🎲 Greater Taipei"},
 }
 # What only old messages still have: 🚫 不適合我們, and the buttons that came after it.
+COUNTS = {
+    "zh": {
+        "⛰️": "{of} 座山爬過 {so_far} 座",
+        "🧗": "一共爬升 {so_far} 公尺",
+        "🚇": "{of} 站去過 {so_far} 站",
+        "🗺": "{of} 條線去過 {so_far} 條",
+    },
+    "en": {
+        "⛰️": "{so_far} of {of} hikes",
+        "🧗": "{so_far} m up in all",
+        "🚇": "{so_far} of {of} stations",
+        "🗺": "{so_far} of {of} lines",
+    },
+}
+BADGES = {  # how many it takes of each, and what it's called
+    "⛰️": {1: ("第一座山", "First hike")} | {n: (f"{n} 座山", f"{n} hikes") for n in (5, 10, 20, 30)},
+    "🧗": {
+        508: ("台北 101 的高度", "As high as Taipei 101"),
+        1120: ("七星山的高度", "As high as Mt. Qixing"),
+        3952: ("玉山的高度", "As high as Yushan"),
+        8849: ("聖母峰的高度", "As high as Mount Everest"),
+    },
+    "🚇": {1: ("第一站", "First station")} | {n: (f"{n} 站", f"{n} stations") for n in (5, 10, 25, 50, 100)},
+    "🗺": {n: (f"{n} 條線", f"{n} lines") for n in (5, 10)},
+}
 OLD_BUTTONS = ["n:R28:7:0", "x:s:R28:7:0", "u:s:R28:7:0", "x:p:R28:7:0:379000000A_000002", "x:h:hushan", "u:h:hushan:t"]
 OLD_BUTTONS += [f"t{sign}:R28:379000000A_000002+Q1" for sign in "nb"] + ["tx:R28:379000000A_000002:R28", "tu:R28:Q1:Q1"]
 NO_LONGER = {"zh": "「不適合我們」已經拿掉了", "en": "“Not for us” is gone"}
@@ -1005,6 +1034,91 @@ class Proof:
         lines = enumerate(message["text"].splitlines())
         assert [(n, line) for n, line in lines if line.startswith("🏁")] == expected, (expected, message["text"])
         self.done["told of having been there"] += bool(days)
+
+    def has_done(self, chat: int) -> dict[str, int]:
+        """How much of each kind that has badges, from what came true in the chat."""
+        went = [idea.split(":")[:2] for idea, _ in self.went[chat].values()]
+        hikes = {hike["id"]: hike for hike in self.hikes.values()}
+        walked = [thing for kind, thing in went if kind in "ij"]
+        visited = {thing for kind, thing in went if kind in "os"}
+        codes = [code for one in self.stations.values() if one["codes"][0] in visited for code in one["codes"]]
+        return {
+            "⛰️": len({*walked}),
+            "🧗": sum(round(hikes[id]["up"], -1) for id in walked),
+            "🚇": len(visited),
+            "🗺": len({re.sub(r"\d.*", "", code) for code in codes}),
+        }
+
+    def badges_of(self, chat: int, language: str) -> dict[str, list[str]]:
+        """Those that the chat has by now."""
+        so_far = self.has_done(chat)
+        return {
+            sign: [names[language == "en"] for level, names in levels.items() if level <= so_far[sign]]
+            for sign, levels in BADGES.items()
+        }
+
+    def asks_for_the_badges(self, chat: int, person: int, below: int | None = None) -> None:
+        """By the command, or by the button of a message where somebody said that they went."""
+        if below is None:
+            self.ask(chat, person, "/badges@proof_bot" if chat < 0 else "/badges")
+        else:
+            self.brings(below, person, "f")
+        message, language = self.telegram.sent[len(self.telegram.sent)], self.language[person]
+        badges, so_far = self.badges_of(chat, language), self.has_done(chat)
+        title, *parts, how = message["text"].split("\n\n")
+        assert title == ("🏅 成就" if language == "zh" else "🏅 Badges") and "🏁" in how, message["text"]
+        assert len(parts) == len(BADGES), message["text"]
+        of = {"⛰️": len(self.hikes), "🚇": len(self.stations), "🗺": 10}
+        went = Counter(idea.split(":")[1] for idea, _ in self.went[chat].values() if idea[0] in "ij")
+        km = f"{sum(hike['metres'] * went[hike['id']] for hike in self.hikes.values()) / 1000:,.1f}"
+        far = (f"，走了 {km} 公里" if language == "zh" else f", {km} km on foot") if went else ""
+        for part, (sign, levels) in zip(parts, BADGES.items(), strict=True):
+            count, *lines = part.split("\n")
+            said = COUNTS[language][sign].format(of=of.get(sign), so_far=f"{so_far[sign]:,}")
+            assert count == f"{sign} {said}{far if sign == '⛰️' else ''}", (count, said, far)
+            assert lines[:1] == [f"🏅 {' · '.join(badges[sign])}"] or not badges[sign], (part, badges[sign])
+            ahead = [(level, names[language == "en"]) for level, names in levels.items() if level > so_far[sign]]
+            assert len(lines) == bool(badges[sign]) + bool(ahead), part
+            if ahead:
+                level, name = ahead[0]
+                assert name in lines[-1] and (level == 1 or f"{level - so_far[sign]:,}" in lines[-1]), (part, level)
+        carried = [button["callback_data"] for row in message["rows"] for button in row]
+        assert carried == ["d", "h", "t", "q"], carried
+        self.done["asked for the badges"] += 1
+
+    def earn_badges(self) -> None:
+        """Two chats go to many places, one after the other, until each has badges of every kind. Whoever undoes one
+        that brought a badge gives it back, and gets it again."""
+        today = self.today()
+        for chat, person in ((BEN, BEN), (GROUP, ANNA)):
+            given_back = 0
+            there = {idea.split(":")[1] for idea, _ in [*self.went[chat].values(), *self.agreed[chat].values()]}
+            hikes = [f"i:{hike['id']}" for hike in self.hikes.values() if hike["id"] not in there]
+            ends = [min(names) for names in self.by_line().values()]  # a station on each line, so that all ten count
+            keys = [key for key in dict.fromkeys(ends) if key not in there]
+            chosen = random.sample(hikes, 9)
+            again = f"j{chosen[0][1:]}"  # as half a day: the climb counts once more, but not the hike
+            for idea in [*chosen, again, *(f"o:{key}:7:0" for key in keys)]:
+                number, its = self.was_planned(chat, person, idea, today)
+                before = self.badges_of(chat, "zh")
+                self.goes(number, person)
+                if self.badges_of(chat, "zh") != before and given_back < 4:
+                    self.undoes(number, person, (*self.went[chat].pop(its), its))
+                    assert self.badges_of(chat, "zh") == before
+                    self.asks_for_the_badges(chat, person)
+                    self.goes(number, person)
+                    given_back += 1
+                    self.done["given back"] += 1
+            self.asks_for_the_badges(chat, person, below=number)
+            assert all(self.badges_of(chat, "zh").values()), self.has_done(chat)
+
+    def by_line(self) -> dict[str, set[str]]:
+        """The keys of each line's stations."""
+        lines: dict[str, set[str]] = {}
+        for station in self.stations.values():
+            for code in station["codes"]:
+                lines.setdefault(re.sub(r"\d.*", "", code), set()).add(station["codes"][0])
+        return lines
 
     def then(self, day: date | None = None) -> str:
         """What the buttons carry for the day, and for the plan that somebody is changing."""
@@ -2143,13 +2257,18 @@ class Proof:
         said = self.turns_into(number, person, re.escape(data))
         self.telegram.tap(message["chat"], person, number, data)
         its = int(data.partition("~")[2])
+        before = self.badges_of(message["chat"], self.language[person])
         idea, day = self.went[message["chat"]][its] = self.agreed[message["chat"]].pop(its)
         assert data == f"g:{idea}@{day:%Y%m%d}~{its}" and said.startswith(says["noted"]), (data, said)
-        undo, see = (
-            {"text": says["undo it"], "callback_data": f"r{data[1:]}"},
-            {"text": says["see"], "callback_data": "q"},
-        )
-        assert self.telegram.sent[number]["rows"] == [[undo], [see]], self.telegram.sent[number]["rows"]
+        now = self.badges_of(message["chat"], self.language[person])
+        new = [f"{sign} {name}" for sign, names in now.items() for name in names if name not in before[sign]]
+        earned = says["new"] + ("、" if self.language[person] == "zh" else ", ").join(new) if new else says["badges"]
+        assert said.endswith(earned) if new else "🏅" not in said, (said, new)
+        assert len(said) <= 200, said
+        rows = [(says["undo it"], f"r{data[1:]}"), (earned, "f"), (says["see"], "q")]
+        expected = [[{"text": text, "callback_data": carried}] for text, carried in rows]
+        assert self.telegram.sent[number]["rows"] == expected, (self.telegram.sent[number]["rows"], expected)
+        self.done["badges"] += len(new)
         self.check_the_last_list(message["chat"])
         self.done["came true"] += 1
 
@@ -2501,7 +2620,19 @@ class Proof:
         other, so once the draws are there, it has seen the rest. Only START gets an answer, which is their id."""
         self.is_told_their_id(STRANGER)
         sent = len(self.telegram.sent)
-        texts = ("/draw", "/hike", "/trip", "/mrt", "/mrt 頂溪", "/plans", "/lang", "/whitelist", "頂溪", "hello")
+        texts = (
+            "/draw",
+            "/hike",
+            "/trip",
+            "/mrt",
+            "/mrt 頂溪",
+            "/plans",
+            "/badges",
+            "/lang",
+            "/whitelist",
+            "頂溪",
+            "hi",
+        )
         writes = [(STRANGER, STRANGER, text) for text in (*texts, f"/whitelist {STRANGER}")]
         # Not even a friend gets one, in a group where Anna hasn't used the bot.
         writes += [(STRANGE_GROUP, BEN, text) for text in ("/start", "/draw", "/mrt 頂溪", "/plans", "頂溪")]
@@ -2509,7 +2640,7 @@ class Proof:
             self.telegram.write(*write)
         old = self.a_long_one(ANNA)
         buttons = [b["callback_data"] for b in self.telegram.sent[old]["buttons"].values() if "url" not in b]
-        buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", "q", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
+        buttons += ["h", "t", "l", "l:R", "p:h", "c:0:h", "x", "q", "f", f"w:h@{self.today():%Y%m%d}", *OLD_BUTTONS]
         its, (idea, day) = next(iter(self.plans_of(ANNA).items()))
         buttons += [f"v~{its}", *(f"{does}:{idea}@{day:%Y%m%d}~{its}" for does in "kebzrg"), f"a:{STRANGER}:1"]
         taps = {self.telegram.tap(chat, STRANGER, old, data) for chat in (STRANGER, STRANGE_GROUP) for data in buttons}
@@ -2534,7 +2665,7 @@ class Proof:
         telegram = self.telegram
         telegram.wait("the bot", lambda: telegram.calls["getUpdates"] > 0, 60)
         assert not telegram.sent, "it wrote first"
-        commands = ["draw", "hike", "trip", "mrt", "plans", "lang", "start"]
+        commands = ["draw", "hike", "trip", "mrt", "plans", "badges", "lang", "start"]
         everyones = {(0, language): commands for language in ("", "zh")}
         assert telegram.commands == everyones, telegram.commands
         self.lets_friends_in()
@@ -2563,7 +2694,10 @@ class Proof:
         self.plan_what_is_near()
         self.look_at_the_plans()
         self.turn_a_plan()
+        for chat in ALLOWED:
+            self.asks_for_the_badges(chat, self.somebody(chat))  # they have none yet
         self.they_went()
+        self.earn_badges()
         self.days_that_are_over()
         assert self.google.asked < FREE, self.google.asked
         self.old_buttons()
@@ -2600,6 +2734,8 @@ class Proof:
             self.turns_into(menu, BEN, data)
         assert self.check(menu, "zh") == "象山"
         self.plans_after_the_restart()
+        for chat in ALLOWED:
+            self.asks_for_the_badges(chat, self.somebody(chat))
         others = self.strangers()  # with five more draws
         self.nearest("t")
         self.draws(TRIPS * 3 // 5, "/trip")
@@ -2787,6 +2923,12 @@ class Proof:
             f"{self.done['came true']} plans came true, some undone and noted again; from then on, "
             f"{self.done['told of having been there']} messages about these hikes and stations said so, also after a "
             "restart, and no other did",
+        )
+        report(
+            "Badges",
+            f"{self.done['badges']} earned with 🏁, each named at once, and {self.done['given back']} given back with "
+            f"↩️; /badges had the right count of hikes, metres, stations and lines {self.done['asked for the badges']} "
+            "times, in each chat its own, also after a restart",
         )
         report(
             "Without a forecast",

@@ -117,7 +117,7 @@ It's the plan as it was then. If you change it, send it again. LINE on a compute
 📅 1/2（六）
 ⛰️ 忠義山
 
-點一個計畫，看最新的預報、改計畫或取消。
+點一個計畫，看最新的預報、改計畫、取消，或記下去過了。
 
 [ 🧭 淡水 · 12/29 ]
 [ ⛰️ 忠義山 · 1/2 ]
@@ -141,6 +141,31 @@ After 🏁, which can be undone, the bot says so whenever that hike or station c
 🏁 去過了，上次是 2027/1/2
 從行天宮上山，幾乎都在樹蔭下，山頂看觀音山和淡水河。
 ```
+
+`/badges` shows what this chat has done so far, with its badges and the next one of each kind:
+
+```
+🏅 成就
+
+⛰️ 38 座山爬過 6 座，走了 31.2 公里
+🏅 第一座山 · 5 座山
+下一個：10 座山，還差 4 座
+
+🧗 一共爬升 1,540 公尺
+🏅 台北 101 的高度 · 七星山的高度
+下一個：玉山的高度，還差 2,412 公尺
+
+🚇 155 站去過 12 站
+🏅 第一站 · 5 站 · 10 站
+下一個：25 站，還差 13 站
+
+🗺 10 條線去過 5 條
+🏅 5 條線
+下一個：10 條線，還差 5 條
+```
+
+When 🏁 earns a badge, the bot says so at once, and a button names it: 🏅 新徽章：⛰️ 5 座山. A hike or station counts once,
+but every walk and climb adds to the kilometres and metres. Undoing 🏁 takes it all back.
 
 `/mrt` lets you choose the station: first the line, then one of its stations. You get the same message as from `/draw`,
 and its 🧭 and ⛰️ give half a day and a hike there. If the station has none of its own, you get the nearest, and the way

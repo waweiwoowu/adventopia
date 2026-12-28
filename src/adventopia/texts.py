@@ -8,6 +8,7 @@ from html import escape, unescape
 from itertools import groupby
 from urllib.parse import quote, urlencode
 
+from adventopia.badges import Badge, Tally
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED, Outing
 from adventopia.google import Restaurant
 from adventopia.hikes import NEW_TAIPEI, TAIPEI_CITY, End, Hike, Hikes, Point, Stop
@@ -51,6 +52,28 @@ SAYS = {
         "noted": "🏁 記下來了。下次再出現，我會說去過了。",
         "undo_went": "↩️ 去過了 · 復原",
         "been": "🏁 去過了，上次是 {}",
+        "badges": "成就：去過幾座山、幾站",
+        "see_badges": "🏅 看成就",
+        "new_badges": "🏅 新徽章：{}",
+        "all_badges": "🏅 <b>成就</b>",
+        "done_hikes": "{of} 座山爬過 {so_far} 座",
+        "on_foot": "，走了 {} 公里",
+        "done_climb": "一共爬升 {so_far} 公尺",
+        "done_stations": "{of} 站去過 {so_far} 站",
+        "done_lines": "{of} 條線去過 {so_far} 條",
+        "next_badge": "下一個：{}",
+        "to_go": "，還差 {}",
+        "first_hikes": "第一座山",
+        "first_stations": "第一站",
+        "badge_hikes": "{} 座山",
+        "badge_climb": "{}的高度",
+        "badge_stations": "{} 站",
+        "badge_lines": "{} 條線",
+        "left_hikes": "{} 座",
+        "left_climb": "{} 公尺",
+        "left_stations": "{} 站",
+        "left_lines": "{} 條",
+        "how_to_earn": "從計畫那天起，按計畫下面的 🏁 去過了，就會算進來。",
         "change_plan": "✏️ 改計畫",
         "how_to_change": "選別的點子或日期。看到喜歡的再按 ✅，計畫才會改。",
         "instead_of": "✅ {}改成這個",
@@ -99,10 +122,10 @@ SAYS = {
         "在群組裡打 /mrt 頂溪，或回覆我的訊息。\n"
         "📅 不是今天要去？按「排日期」選一天，我就照那天排，也記在計畫裡。天氣預報只到大約三天後，"
         "更遠的日子出發前要再看一次。約朋友的話，計畫下面有個按鈕能傳到 LINE（要用手機）。\n"
-        "🏁 去過了？從那天起，計畫下面有個按鈕可以記下來，下次再出現，我會說去過了。"
-        "沒說的計畫，{waits} 天後我就忘了。\n\n"
+        "🏁 去過了？從那天起，計畫下面有個按鈕可以記下來，下次再出現，我會說去過了，"
+        "也算進 /badges 的徽章。沒說的計畫，{waits} 天後我就忘了。\n\n"
         "/draw 抽一站\n/hike 抽一座山\n/trip 抽半日遊\n/mrt 選一站\n/plans 看計畫、改計畫或取消\n"
-        "/lang switch to English\n\n"
+        "/badges 看成就\n/lang switch to English\n\n"
         "我只記得這個聊天室最近抽過的 {remembered} 站和 {hikes_remembered} 座山、計畫和去過的地方，還有你選的語言。",
         "sources": "資料來源：",
         "language": "好，之後用中文。",
@@ -240,6 +263,28 @@ SAYS = {
         "noted": "🏁 Noted. When it comes up again, I'll say that you've been there.",
         "undo_went": "↩️ Been there · undo",
         "been": "🏁 You've been here, last on {}",
+        "badges": "Badges: the hikes and stations you've done",
+        "see_badges": "🏅 See your badges",
+        "new_badges": "🏅 New: {}",
+        "all_badges": "🏅 <b>Badges</b>",
+        "done_hikes": "{so_far} of {of} hikes",
+        "on_foot": ", {} km on foot",
+        "done_climb": "{so_far} m up in all",
+        "done_stations": "{so_far} of {of} stations",
+        "done_lines": "{so_far} of {of} lines",
+        "next_badge": "Next: {}",
+        "to_go": ", {} to go",
+        "first_hikes": "First hike",
+        "first_stations": "First station",
+        "badge_hikes": "{} hikes",
+        "badge_climb": "As high as {}",
+        "badge_stations": "{} stations",
+        "badge_lines": "{} lines",
+        "left_hikes": "{}",
+        "left_climb": "{} m",
+        "left_stations": "{}",
+        "left_lines": "{}",
+        "how_to_earn": "From a plan's day on, tap 🏁 Been there below it, and it counts.",
         "change_plan": "✏️ Change the plan",
         "how_to_change": "Look for another idea or day. The plan changes once you tap ✅ on one that you like.",
         "instead_of": "✅ This instead of {}",
@@ -291,9 +336,9 @@ SAYS = {
         "forecast reaches only about three days ahead, so for a later one look at the weather again before you go. "
         "To ask friends along, a plan has a button that sends it on LINE, from a phone.\n"
         "🏁 Been there? From that day on, a plan has a button to say so, and when the place comes up again, I tell "
-        "you. I forget a plan {waits} days after its day if nobody says.\n\n"
+        "you. It also counts for the badges in /badges. I forget a plan {waits} days after its day if nobody says.\n\n"
         "/draw a station\n/hike a hike\n/trip half a day out\n/mrt choose a station\n"
-        "/plans see, change or cancel them\n/lang 換成中文\n\n"
+        "/plans see, change or cancel them\n/badges what you've done\n/lang 換成中文\n\n"
         "I remember only the last {remembered} stations and {hikes_remembered} hikes drawn in this chat, its plans "
         "and where it has been, and the language you chose.",
         "sources": "Data: ",
@@ -421,6 +466,13 @@ SCENIC_SITE = "https://www.northguan-nsa.gov.tw/"
 NEW_TAIPEI_SITE = "https://newtaipei.travel"
 UNDER_A_PICTURE = 1024
 SIGNS = {"i": "⛰️", "j": "⛰️", "o": "🚇", "s": "🧭"}  # of the ideas that can be planned: plan.py says which they are
+BADGES = {"hikes": "⛰️", "climb": "🧗", "stations": "🚇", "lines": "🗺"}  # badges.py says for what they are
+HEIGHTS = {  # of the badges for climbing
+    508: ("台北 101 ", "Taipei 101"),
+    1120: ("七星山", "Mt. Qixing"),
+    3952: ("玉山", "Yushan"),
+    8849: ("聖母峰", "Mount Everest"),
+}
 LONG = 90  # characters of a line in New Taipei's list
 
 
@@ -543,6 +595,38 @@ def did_you_go(idea: str, day: date, what: Station | Hike, today: date, language
     says = SAYS[language]
     title = says["today"].format(day=first_up(the_day(day, today, language)))
     return _message([_planned(idea, what, language)], [title], [says["did_you_go"]])
+
+
+def badges(tally: Tally, language: str) -> str:
+    """What a chat has done, and for each kind its badges and the next one."""
+    says, parts = SAYS[language], []
+    of = {"hikes": tally.all_hikes, "stations": tally.all_stations, "lines": len(LINES)}
+    for what, sign in BADGES.items():
+        so_far, level = tally.so_far(what), tally.next(what)
+        title = says[f"done_{what}"].format(so_far=f"{so_far:,}", of=of.get(what))
+        if what == "hikes" and tally.metres:
+            title += says["on_foot"].format(f"{tally.metres / 1000:,.1f}")
+        lines = [f"{sign} <b>{title}</b>"]
+        if earned := [_badge(badge, language) for badge in tally.badges if badge[0] == what]:
+            lines.append(f"🏅 {' · '.join(earned)}")
+        if level is not None:
+            left = says["to_go"].format(says[f"left_{what}"].format(f"{level - so_far:,}")) if level > 1 else ""
+            lines.append(says["next_badge"].format(_badge((what, level), language)) + left)
+        parts.append(lines)
+    return _message([says["all_badges"]], *parts, [f"<i>{says['how_to_earn']}</i>"])
+
+
+def new_badges(earned: Sequence[Badge], language: str) -> str:
+    """For whoever has just earned them, in plain text."""
+    names = [f"{BADGES[badge[0]]} {_badge(badge, language)}" for badge in earned]
+    return SAYS[language]["new_badges"].format(("、" if language == CHINESE else ", ").join(names))
+
+
+def _badge(badge: Badge, language: str) -> str:
+    says, (what, level) = SAYS[language], badge
+    if what == "climb":
+        return says["badge_climb"].format(HEIGHTS[level][language != CHINESE])
+    return says[f"first_{what}"] if level == 1 else says[f"badge_{what}"].format(level)
 
 
 def _been(day: date | None, language: str) -> list[str]:
