@@ -19,7 +19,7 @@ from adventopia.when import TAIPEI
 
 log = logging.getLogger("adventopia")
 ALIVE = Path(tempfile.gettempdir()) / "adventopia-alive"  # the Dockerfile's health check reads it
-OWNER, BEFORE = "OWNER_TELEGRAM_ID", "TELEGRAM_ALLOWED_CHAT_IDS"  # and what it was called until 28 December 2026
+OWNER = "OWNER_TELEGRAM_ID"
 
 
 class Discreet(logging.Formatter):
@@ -37,14 +37,11 @@ class Discreet(logging.Formatter):
 
 
 def owner_in(settings: Mapping[str, str]) -> int | None:
-    """Whose bot it is. None if nobody has said so yet. The older name still works, if it has one person's id: then a
-    new version of the bot starts with an old file, and an old version still starts too."""
-    now, before = (settings.get(name, "").strip() for name in (OWNER, BEFORE))
-    if now and not re.fullmatch(r"\d+", now):
+    """Whose bot it is. None if nobody has said so yet."""
+    owner = settings.get(OWNER, "").strip()
+    if owner and not re.fullmatch(r"\d+", owner):
         sys.exit(f"{OWNER} must be one person's id, which is a number")
-    if not now and before and not re.fullmatch(r"\d+", before):
-        sys.exit(f"{BEFORE} is now {OWNER}, and takes only your own id. You let in the others with /whitelist")
-    return int(now or before) if now or before else None
+    return int(owner) if owner else None
 
 
 def main() -> None:
@@ -77,8 +74,6 @@ def main() -> None:
     )
     if owner is None:
         log.warning("%s is empty, so nobody can use the bot: send it /start, and it says your id", OWNER)
-    elif not os.environ.get(OWNER, "").strip():
-        log.warning("%s is now %s: please rename it in the env file", BEFORE, OWNER)
     asks = None
     if key:
         asks = google.Google(
