@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, parse_qsl, urlsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "123456:proof-of-the-first-piece"
@@ -654,6 +654,7 @@ SAYS_OF_PLANS = {
         "cancelled": "❌ 取消了。",
         "undo": "↩️ 已取消 · 復原",
         "see": "📌 看所有計畫",
+        "line": "💬 傳到 LINE",
         "title": "📌 計畫",
         "none": "📌 還沒有計畫。在任何點子下面按「排日期」選一天，就會記在這裡。",
         "more": "……還有 {} 個，日子更晚。",
@@ -683,6 +684,7 @@ SAYS_OF_PLANS = {
         "cancelled": "❌ Cancelled.",
         "undo": "↩️ Cancelled · undo",
         "see": "📌 See all plans",
+        "line": "💬 Send on LINE",
         "title": "📌 Plans",
         "none": "📌 No plans yet. Tap “Plan a day” under any idea and choose one, and it's kept here.",
         "more": "… and {} more, for later days.",
@@ -827,12 +829,12 @@ OLD_BUTTONS += [f"t{sign}:R28:379000000A_000002+Q1" for sign in "nb"] + ["tx:R28
 NO_LONGER = {"zh": "「不適合我們」已經拿掉了", "en": "“Not for us” is gone"}
 
 
-def in_words(day: date, language: str) -> str:
-    """As the bot must say it."""
-    ahead = (day - datetime.now(TAIPEI).date()).days
+def in_words(day: date, language: str, soon: bool = True) -> str:
+    """As the bot must say it, unless `soon` is off with a word such as tomorrow."""
+    ahead = (day - datetime.now(TAIPEI).date()).days if soon else 99
     if language == "zh":
-        soon = {-1: "昨天 ", 0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
-        return f"{soon}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
+        near = {-1: "昨天 ", 0: "今天 ", 1: "明天 ", 2: "後天 "}.get(ahead, "")
+        return f"{near}{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
     return {-1: "Yesterday, ", 0: "Today, ", 1: "Tomorrow, "}.get(ahead, "") + f"{day:%A} {day.day} {day:%B}"
 
 
@@ -1019,6 +1021,7 @@ class Proof:
             planned, _ = self.agreed[message["chat"]][its]
             does = [f"{does}:{planned}@{day:%Y%m%d}~{its}" for does in ("gez" if day == self.today() else "ez")]
             assert carried == [*does, "q"], (carried, planned, its)
+            self.check_the_line(message, planned, day)
             return
         [asks] = [data for data in carried if data.startswith("p:")]
         assert asks.endswith(self.then()) and "@" not in asks, asks
@@ -1036,6 +1039,36 @@ class Proof:
             plans
         )
 
+    def check_the_line(self, message: dict[str, Any], idea: str, day: date) -> None:
+        """That the button for LINE has the plan as it is, in the words of whoever reads the message, and in a link that
+        LINE takes. Its date must be as true tomorrow, and nothing from Google or a forecast is in it."""
+        [(language, link)] = [
+            (language, message["buttons"][says["line"]]["url"])
+            for language, says in SAYS_OF_PLANS.items()
+            if says["line"] in message["buttons"]
+        ]
+        before, _, text = link.partition("?text=")
+        assert before == "https://line.me/R/share" and "+" not in text and len(link) < 2048, link
+        title, when, *lines = unquote(text).splitlines()
+        assert (title, when) == (self.called(idea, language), f"📅 {in_words(day, language, soon=False)}"), (
+            title,
+            when,
+        )
+        assert not re.search(r"\d%(?!2C)|[今明後]天 |oday,|omorrow,|關門|closes|maps\.google", unquote(text)), text
+        kind, key, *rest = idea.split(":")
+        if kind in "ij":
+            hike = next(hike for hike in self.hikes.values() if hike["id"] == key)
+            at = "%2C".join(map(str, hike["start"]["at"]))
+            assert f"destination={at}&" in lines[-1] and any(hike["start"]["station"] in line for line in lines), lines
+        else:
+            station = next(station for station in self.stations.values() if station["codes"][0] == key)
+            near = {self.places[id]["name"] for id, _ in station["walks"]}
+            told = {name for line in lines if " · " in line for name in near if line.split(" · ")[0].endswith(name)}
+            if kind == "s":
+                assert told >= {self.places[id]["name"] for id in rest[0].split("+")}, (idea, lines)
+            assert bool(told) == bool(near), (idea, lines)
+        self.done["ready for LINE"] += 1
+
     def expected(self, number: int, language: str, day: date | None, all_: list[str], links: list[str]) -> list[str]:
         """What the buttons must say, where `all_` are those of an idea that nobody has planned, and `links` those of
         them that open a page elsewhere."""
@@ -1045,7 +1078,7 @@ class Proof:
         if self.changing is None:
             if self.planned_as(chat, idea, day):
                 went = [says["went"]] if day == self.today() else []
-                return [*links, *went, says["change"], says["cancel"], says["see"]]
+                return [*links, *went, says["change"], says["cancel"], says["line"], says["see"]]
             return [*all_, says["keep"], says["move"]]
         old = self.agreed[chat][self.changing]
         name = (self.found(old[0]) or ("", ""))[language == "en"]
@@ -2742,6 +2775,11 @@ class Proof:
             f"{self.done['left as it was']} left as they were, {self.done['opened']} opened and "
             f"{self.done['cancelled']} cancelled, also after a restart; the list always had what its chat plans, "
             f"{self.done['lists']} times; {self.done['told']} taps on what was no longer planned were told so",
+        )
+        report(
+            "On LINE",
+            f"{self.done['ready for LINE']} times a plan had a button that sends it there: with its own date, never as "
+            "today or tomorrow, and nothing from a forecast or Google",
         )
         assert self.done["told of having been there"] > 2 * len(ALLOWED), self.done
         report(

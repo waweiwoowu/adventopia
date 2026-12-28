@@ -1,9 +1,11 @@
 import logging
 import re
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
-from urllib.parse import parse_qs, urlsplit
+from itertools import product
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -16,7 +18,7 @@ from adventopia.metro import Metro, Ride, Way
 from adventopia.outside import Closure, News, Notice
 from adventopia.places import LINES, Place, Station, load
 from adventopia.trip import Climb
-from adventopia.when import Alert
+from adventopia.when import TAIPEI, Alert
 from tests.weather import MONDAY, forecast
 
 MARKET = Place("1", "士林夜市", "Shilin Night Market", "night market", 3, "臺北市士林區", (25.088, 121.524))
@@ -139,6 +141,46 @@ def test_the_menu() -> None:
     for stations in Metro(load().stations.values()).lines.values():  # no two buttons of a line say the same
         for language in ("zh", "en"):
             assert len({texts.on_a_button(one, False, language) for one in stations}) == len(stations)
+
+
+def on_line(idea: str, language: str) -> str:
+    """The message that LINE gets. The link must have %20 for a space: LINE would show a plus as one."""
+    what: Any = load_hikes().hikes.get(idea.split(":")[1]) or load().stations[idea.split(":")[1]]
+    walks = what.walks[:2] if idea[0] in "os" else ()
+    before, _, text = texts.on_line(idea, date(2027, 1, 2), what, walks, language).partition("?text=")
+    assert before == "https://line.me/R/share" and re.fullmatch(r"(?:[\w.~-]|%[0-9A-F]{2})+", text, re.ASCII)
+    return unquote(text)
+
+
+def test_a_hike_on_line() -> None:
+    assert on_line("j:junjianyan", "zh").split("\n") == [
+        "⛰️ 半日遊：軍艦岩–丹鳳山",
+        "📅 1/2（六）",
+        "",
+        "整片裸露的砂岩，看得到關渡平原和大屯山。",
+        "去：🔴 石牌 R19",
+        "5.3 公里 · 爬升 220 公尺 · 約 2 小時 10 分，含休息",
+        "🍜 下山後：新北投站附近吃點東西",
+        "",
+        "出發前再看一次天氣，和步道有沒有封閉。",
+        "",
+        "🚇 怎麼去 https://www.google.com/maps/dir/?api=1&destination=25.11461%2C121.51552&travelmode=transit",
+    ]
+    assert "🍜" not in on_line("i:junjianyan", "zh") and "⚠️" in on_line("i:yixuekeng", "en")
+
+
+def test_a_station_on_line() -> None:
+    station, half_day = (on_line(idea, "en").split("\n") for idea in ("o:R28:7:0", "s:R28:Q1+Q2"))
+    assert station[:2] == ["🚇 Tamsui 淡水", "📅 Saturday 2 January"] and station[-1].startswith("Opening hours aren't")
+    assert half_day[0] == "🧭 Half a day at Tamsui 淡水" and "🍜 Something to eat nearby" in half_day
+    assert sum(line.endswith(" min walk") for line in station) == 2
+
+
+def test_a_plan_on_line_is_as_true_on_any_later_day() -> None:
+    soon = datetime.now(TAIPEI).date()
+    for days, language in product(range(-1, 3), ("zh", "en")):
+        text = unquote(texts.on_line("i:hushan", soon + timedelta(days), load_hikes().hikes["hushan"], (), language))
+        assert not re.search("今天|明天|後天|昨天|[Tt]oday|[Tt]omorrow|[Yy]esterday", text), text
 
 
 def test_whoever_is_not_on_the_whitelist_is_told_their_id() -> None:
