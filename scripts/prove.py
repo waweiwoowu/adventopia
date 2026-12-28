@@ -1982,7 +1982,8 @@ class Proof:
         again, and that they are at a station today. They didn't go on a second hike, and a third is for another day
         now. From then on, the bot tells of the first two whenever they come up."""
         today, yesterday = self.today(), self.today() - timedelta(days=1)
-        dry = sorted(self.hikes.keys() - self.shut - self.named - self.flooded - self.on_the_hill)
+        closed = self.out()["closed"] | self.out()["noticed"]
+        dry = sorted(self.hikes.keys() - closed - self.flooded - self.on_the_hill)
         for turn, chat in enumerate(ALLOWED):
             person = self.somebody(chat, turn * len(ALLOWED))
             language, says = self.language[person], SAYS_OF_PLANS[self.language[person]]
