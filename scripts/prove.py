@@ -1710,8 +1710,11 @@ class Proof:
         self.done["left as it was"] += 1
 
     def takes_it(self, number: int, person: int) -> None:
-        """Taps 📌, or ✅ while changing a plan: from now on, this is the plan. Its message says the same as before."""
+        """Taps 📌, or ✅ while changing a plan: from now on, this is the plan. Its message says the same as before. If
+        chance drew what the chat plans for that day anyway, there is nothing to tap."""
         before, idea, day = self.telegram.sent[number], self.idea(number), self.day_of(number)
+        if self.changing is None and self.planned_as(before["chat"], idea, day):
+            return
         what = "changed" if self.changing else "kept"
         said = self.turns_into(number, person, "k:.+")
         assert said.startswith(SAYS_OF_PLANS[self.language[person]][what]), said
@@ -2238,7 +2241,7 @@ class Proof:
         assert ("雷雨" if language == "zh" else "thunder") in message["text"], message["text"]
         other = self.brings(question, person, f"h@{soon:%Y%m%d}")
         self.remember("h", other, self.check_hike(other, language, day=soon))
-        self.takes_it(other, person)  # nobody had planned it
+        self.takes_it(other, person)
         week, before = self.today() + timedelta(days=7), message
         self.press(question, person, f"w:i:\\w+@{week:%Y%m%d}")
         self.telegram.wait("the hike", lambda: self.telegram.sent[question] is not before)
@@ -2552,7 +2555,9 @@ class Proof:
         annas = {(ANNA, language): [*commands, "whitelist"] for language in ("", "zh")}
         assert telegram.commands == {**everyones, **annas}, telegram.commands  # Anna has pressed START by now
         self.lists_them()
-        forgotten = telegram.files.pop(next(iter(telegram.files)))
+        in_storms = self.hikes.keys() - self.shut - self.named - self.flooded - self.on_the_hill  # each comes up again
+        maps_ = {files("adventopia").joinpath("maps", f"{self.hikes[one]['id']}.jpg").read_bytes() for one in in_storms}
+        forgotten = telegram.files.pop(next(file for file, map_ in telegram.files.items() if map_ in maps_))
         started = time.monotonic()
         self.turn(ANNA, self.a_long_one(ANNA))  # its buttons are from before the restart, and so are the next five
         self.draws(DRAWS // 2 - 2 * len(ALLOWED))  # which also checks that Ben's Chinese and the last ones are kept
@@ -2612,8 +2617,7 @@ class Proof:
         assert climbs > TRIPS // 20 or 13 <= hour < 18, climbs
         assert telegram.uploads.pop(forgotten) == 2 and set(telegram.uploads.values()) == {1}, telegram.uploads.values()
         open_ = self.hikes.keys() - self.shut - self.named
-        dry = open_ - self.flooded - self.on_the_hill
-        assert in_the_storm == dry, f"never drawn: {dry - in_the_storm}"
+        assert in_the_storm == in_storms, f"never drawn: {in_storms - in_the_storm}"
         told = open_ - self.named_by_the_park - self.shut_there - self.roped
         assert {round_[one] for one in ("象山", "劍潭", "頂溪")} == {len(told)}, round_
         assert self.seen_on_the_list.keys() == self.listed.keys() - self.shut_there, self.seen_on_the_list
