@@ -28,6 +28,7 @@ Telegram ⇄ bot.py ─┬─ draw, trip, when, metro, names, plan, badges    th
 | `plan.py` | What a button carries: the idea, the day and the plan. Also the calendar |
 | `badges.py` | What a chat has done, counted from the plans that came true |
 | `store.py` | The database |
+| `backup.py` | The database's nightly copy |
 | `outside.py` | Reads the forecasts, the warnings, the notices and the list of closed trails |
 | `google.py` | Asks Google, up to what is free |
 | `places.py`, `hikes.py` | Read the data files |
@@ -48,6 +49,7 @@ Telegram ⇄ bot.py ─┬─ draw, trip, when, metro, names, plan, badges    th
 ## Where things are kept
 
 - **In the database:** what [the whitelist's page](features/whitelist.md#what-it-remembers) lists, and nothing else.
+  Beside it are [its copies](operations.md#the-database) of the last nights.
 - **In memory, until a restart:** the last answer of each source, and the ids of strangers who tried.
 - **In `/tmp`:** the time of Telegram's last answer, for the health check.
 

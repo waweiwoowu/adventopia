@@ -48,5 +48,8 @@ Nothing else of anybody: no names, no messages, not who planned or went, and not
 its questions to Google, and keeps Telegram's name for each map that it has sent. Its log has the id of a chat that isn't
 let in, so that the owner sees that somebody tried.
 
+It copies all of that [every night](../operations.md#the-database), so what it has forgotten is still in the older copies
+until they are deleted.
+
 It writes first only to tell a friend that they're in. Google gets only the names and points of the places, and the points
 where hikes end. LINE gets a plan only when you send it.

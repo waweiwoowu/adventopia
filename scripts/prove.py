@@ -99,9 +99,10 @@ def outside() -> int:
         assert inside.stdout is not None
         for line in inside.stdout:
             if line.startswith("RESTART"):
+                docker("exec", bot, "sh", "-c", "rm /data/backups/*.db")  # as if it was another day's
                 docker("restart", bot)
             elif line.startswith("DONE"):  # before the stand-in goes, which the bot would log as an error
-                return look_at_the_log(docker("logs", bot), health(bot))
+                return look_at_the_log(docker("logs", bot), health(bot), docker("exec", bot, "python", "-c", COPY))
             else:
                 print(line, end="", flush=True)
         print(f"\nThe bot's log:\n{docker('logs', '--tail', '40', bot, check=False)}")
@@ -124,7 +125,16 @@ def health(container: str) -> str:
     return status
 
 
-def look_at_the_log(log: str, health: str) -> int:
+COPY = """  # what the day's copy of the database has, by table
+import pathlib, sqlite3
+[copy] = pathlib.Path("/data/backups").iterdir()
+db = sqlite3.connect(copy)
+whole = db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+rows = [db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in ("drawn", "plans", "done", "whitelist")]
+print("whole" if whole and all(rows) else f"not whole: {rows}")"""
+
+
+def look_at_the_log(log: str, health: str, copy: str) -> int:
     named = [int(chat) for chat in re.findall(r"Chat (-?\d+) \(\w+\) isn't on the whitelist", log)]
     runs = log.count("Application started")
     fine = {
@@ -134,6 +144,8 @@ def look_at_the_log(log: str, health: str) -> int:
         == sorted((BEN, CARO, GROUP, OTHER_GROUP, STRANGER, STRANGE_GROUP)),
         "no errors": "ERROR" not in log and "Traceback" not in log,
         "four restarts": runs == 5,
+        "a copy of the database at each start, the last one whole": log.count("The day's copy") == 5
+        and copy.strip() == "whole",
     }
     wrong = [what for what, true in fine.items() if not true]
     if wrong:
