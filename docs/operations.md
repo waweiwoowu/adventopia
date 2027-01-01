@@ -1,6 +1,6 @@
 # Operations
 
-How to start, update and watch the bot, how to go back, and what to do when it doesn't answer.
+How to start, update and watch the bot, how to go back, where the backups are, and what to do when it doesn't answer.
 
 There are two copies, each with a bot, an env file and a database of its own. One token works for one program at a time,
 so never give both the same.
@@ -52,6 +52,7 @@ docker image inspect adventopia:latest --format "{{json .Config.Labels}}"
 | `The owner's menu has no /whitelist until the next start` | The owner had never pressed START. Press it, and restart the bot |
 | `Can't read https://…` | The weather office or a page of notices didn't answer. It asks again after a minute, and meanwhile uses what it read up to 40 minutes ago. Without a forecast it draws no hike in that city |
 | `Google isn't asked` | The month's free questions are used up. Half days go on without opening hours |
+| `No copy of the database` | The disk may be full. The bot goes on, and tries again after an hour |
 | `Chat … isn't on the whitelist` | Somebody tried the bot. Nothing to do |
 | `NetworkError`, once | Telegram was away for a moment. It tries again by itself |
 
@@ -66,7 +67,34 @@ older version doesn't touch a table that it doesn't know. `git switch main` brin
 
 ## The database
 
-It's one SQLite file in the volume, with the chats' plans, what they have done, and the whitelist. Everything else is in
-the image. `docker compose down` keeps it, and `docker compose down -v` deletes it for good.
+It's one SQLite file in the volume, `/data/adventopia.db`, with the chats' plans, what they have done, and the whitelist.
+Everything else is in the image.
 
-**Nothing makes a backup of it.** If the volume is gone, so are the plans, the badges and the whitelist.
+**The bot copies it every night,** in the first hour after midnight, or at its next start if it was off then. The copies are
+in the same volume, as `/data/backups/adventopia-20270102.db`, each checked before it gets its name. The newest 14 stay.
+The log names each new one, and says `No copy of the database` when it couldn't make one. It then tries again every hour.
+
+**They are on the same disk,** so they help after a mistake, not after a lost disk. `docker compose down` keeps the volume,
+and `docker compose down -v` deletes it with all the copies. To bring them to another disk:
+
+```
+docker compose cp bot:/data/backups/. <a folder on another disk>
+```
+
+They hold the Telegram ids of everyone who uses the bot. Never put one in the repo.
+
+### Go back to a copy
+
+What people planned since then is lost. First see which copies there are:
+
+```
+docker compose exec bot ls /data/backups
+```
+
+Then put the name of one in the second line, in place of this one:
+
+```
+docker compose stop
+docker compose run --rm --entrypoint sh bot -c "cp /data/backups/adventopia-20270102.db /data/adventopia.db && rm -f /data/adventopia.db-journal"
+docker compose up -d --wait --wait-timeout 90
+```

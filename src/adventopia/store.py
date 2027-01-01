@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 
+from adventopia import backup
 from adventopia.draw import HIKES_REMEMBERED, REMEMBERED
 from adventopia.plan import WAITS, same_place
 
@@ -37,11 +38,16 @@ MONTH = timedelta(days=32)  # one more than the longest, since Google's begins a
 
 class Store:
     def __init__(self, path: Path) -> None:
+        self._path = path
         self._db = sqlite3.connect(path)
         self._db.executescript(TABLES)
 
     def close(self) -> None:
         self._db.close()
+
+    def back_up(self, today: date) -> Path | None:
+        """Makes the day's copy of it all: backup.py says how. None if there is one already."""
+        return backup.back_up(self._path, today)
 
     def recent(self, chat: int) -> list[str]:
         """The keys of the chat's last stations, the newest first."""

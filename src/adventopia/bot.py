@@ -6,6 +6,7 @@ import contextlib
 import logging
 import random
 import re
+import sqlite3
 import time
 from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
@@ -57,6 +58,7 @@ log = logging.getLogger(__name__)
 
 COMMANDS = ("draw", "hike", "trip", "mrt", "plans", "badges", "lang", "start")
 PATIENCE = 30  # seconds for Telegram to answer after it got a picture: it can take more than the library's 5
+BACKUP = 60 * 60  # seconds between two looks whether the day has its copy of the database
 START = re.compile(r"/start\b")
 ID = re.compile(r"-?[1-9]\d{0,15}")  # Telegram's are shorter than 2**52; that of a group has a minus
 
@@ -92,6 +94,7 @@ class Bot:
         self.metro, self.names = Metro(places.stations.values()), Names(places.stations.values())
         self.store, self.owner = store, owner
         self._strangers: dict[int, str] = {}  # and the language of each, for when the owner lets them in
+        self._copies: asyncio.Task[None] | None = None  # makes those of the database, while the bot runs
 
     def application(self, token: str, api: str, alive: Path) -> Application[Any, Any, Any, Any, Any, Any]:
         app = (
@@ -107,7 +110,7 @@ class Bot:
                     do_quote=False,
                 )
             )
-            .post_init(self._name_the_commands)
+            .post_init(self._begin)
             .post_shutdown(self._close)
             .build()
         )
@@ -900,6 +903,21 @@ class Bot:
             self.store.let_in(message.chat.id)  # where the owner uses the bot, everyone may
         return message, self.store.language(person.id) or texts.language(person.language_code)
 
+    async def _begin(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
+        self._copies = asyncio.create_task(self._back_up())
+        await self._name_the_commands(app)
+
+    async def _back_up(self) -> None:
+        """Makes the day's copy of the database in the first hour after midnight, or at the start if the bot was off. If
+        that fails, it says so and tries again."""
+        while True:
+            try:
+                if (copy := self.store.back_up(_today())) is not None:
+                    log.info("The day's copy of the database: %s", copy.name)
+            except (sqlite3.Error, OSError) as error:
+                log.error("No copy of the database: %r", error)
+            await asyncio.sleep(BACKUP)
+
     async def _name_the_commands(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
         """What Telegram lists when someone types a slash. In the owner's chat, /whitelist is there too."""
         for language, code in ((ENGLISH, None), (CHINESE, "zh")):
@@ -912,6 +930,8 @@ class Bot:
                     log.warning("The owner's menu has no /whitelist until the next start: %r", error)
 
     async def _close(self, app: Application[Any, Any, Any, Any, Any, Any]) -> None:
+        if self._copies is not None:
+            self._copies.cancel()
         await self.outside.close()
         if self.google is not None:
             await self.google.close()

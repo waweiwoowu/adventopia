@@ -10,7 +10,7 @@ Which page to read for what.
 | Have half a day out, with opening hours from Google | [Half days](features/half-days.md) |
 | Plan, ask friends along on LINE, and earn badges | [Plans and badges](features/plans.md) |
 | Let friends in, or know what the bot remembers | [Who can use the bot](features/whitelist.md) |
-| Start, update, watch or repair it | [Operations](operations.md) |
+| Start, update, watch or repair it, or go back to a backup | [Operations](operations.md) |
 | Rate a place, add a hike, or see whose data it is | [The places and the hikes](data.md) |
 | Find my way around the code | [Architecture](architecture.md) |
 | Change the code | [`AGENTS.md`](../AGENTS.md) |
