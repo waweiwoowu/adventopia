@@ -1,6 +1,6 @@
-"""Proves that the bot does what docs/brief.md asks: 1,000 stations, 750 hikes with their maps in all weathers, 500 half
-days, some with a hike, each of the 155 stations by choice and by name, with the nearest hike and half day, buttons that
-are gone, the whitelist, strangers, restarts, and no data sources.
+"""Proves that the bot does what docs/features/ says: 1,000 stations, 750 hikes with their maps in all weathers, 500
+half days, some with a hike, each of the 155 stations by choice and by name, with the nearest hike and half day, buttons
+that are gone, the whitelist, strangers, restarts, and no data sources.
 
     uv run --no-sync python scripts/prove.py
 
